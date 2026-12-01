@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   addSetRowToSlot,
+  applySorenessSetReduction,
   autoFillExerciseSlots,
   CreateCustomExerciseInput,
   createMaterializedMesocycle,
@@ -9,6 +10,8 @@ import {
   EQUIPMENT_TYPES,
   EquipmentProfile,
   EquipmentType,
+  evaluateJointPainCoachingAlert,
+  evaluateSorenessCoachingAlert,
   Exercise,
   ExerciseSwapScope,
   extractSeededPrescriptionsFromMesocycles,
@@ -20,23 +23,35 @@ import {
   getPrebuiltSplitTemplate,
   getTodayWorkoutContext,
   getWeek1TargetDirectSets,
+  JOINT_PAIN_RATING_LABELS,
+  JointPainRating,
   LoadUnit,
+  logPreExerciseSoreness,
   Mesocycle,
   MesocycleStartMethod,
   MUSCLE_GROUPS,
   MUSCLE_PRIORITIES,
   MuscleGroup,
   MusclePriority,
+  needsPostExerciseBiofeedbackPrompt,
   PREBUILT_SPLIT_TEMPLATES,
   PrebuiltTemplateId,
+  previewNextWeekAutoregulation,
   PrimaryMuscleGroup,
+  PUMP_RATING_LABELS,
+  PumpRating,
   removeSetRowFromSlot,
   SecondaryMuscleGroup,
   SetRowPatch,
+  SORENESS_RATING_LABELS,
+  SorenessRating,
   startWorkout,
+  submitPostExerciseBiofeedback,
   swapExerciseInSlot,
   updateSetRow,
   validateRecoveryBudget,
+  WORKLOAD_RATING_LABELS,
+  WorkloadRating,
 } from '@monorepo/workout-domain';
 import {
   EquipmentProfileRepository,
@@ -1039,6 +1054,18 @@ export function TodayScreen({
   const [swapScope, setSwapScope] =
     useState<ExerciseSwapScope>('todayOnly');
 
+  // Pre-Exercise Soreness sheet state
+  const [activeSorenessMuscle, setActiveSorenessMuscle] =
+    useState<PrimaryMuscleGroup | null>(null);
+
+  // Post-Exercise Biofeedback bottom sheet state
+  const [biofeedbackSlotId, setBiofeedbackSlotId] = useState<string | null>(
+    null
+  );
+  const [jointPainRating, setJointPainRating] = useState<JointPainRating>(0);
+  const [pumpRating, setPumpRating] = useState<PumpRating>(2);
+  const [workloadRating, setWorkloadRating] = useState<WorkloadRating>(2);
+
   const loadTodayData = useCallback(async () => {
     const [catalog, profile, active, allMesos] = await Promise.all([
       exerciseRepository.listAll(),
@@ -1109,11 +1136,108 @@ export function TodayScreen({
     setActiveMesocycle(updated);
   };
 
-  const handleUpdateSetRow = async (setRowId: string, patch: SetRowPatch) => {
+  const handleUpdateSetRow = async (
+    setRowId: string,
+    patch: SetRowPatch,
+    slotContext?: {
+      readonly slotId: string;
+      readonly primaryMuscle: PrimaryMuscleGroup;
+    }
+  ) => {
+    if (
+      slotContext &&
+      workout.sorenessRatings?.[slotContext.primaryMuscle] === undefined
+    ) {
+      setActiveSorenessMuscle(slotContext.primaryMuscle);
+    }
+
     const updated = mesocycleRepository
       ? await mesocycleRepository.saveSetRow(mesocycle.id, setRowId, patch)
       : updateSetRow(mesocycle, setRowId, patch);
     setActiveMesocycle(updated);
+
+    if (patch.completed === true && slotContext) {
+      const updatedWorkout = updated.microcycles
+        .flatMap((m) => m.workouts)
+        .find((w) => w.id === workout.id);
+      const updatedSlot = updatedWorkout?.exerciseSlots.find(
+        (s) => s.id === slotContext.slotId
+      );
+      if (updatedSlot && needsPostExerciseBiofeedbackPrompt(updatedSlot)) {
+        setBiofeedbackSlotId(updatedSlot.id);
+        setJointPainRating(updatedSlot.biofeedback?.jointPain ?? 0);
+        setPumpRating(updatedSlot.biofeedback?.pump ?? 2);
+        setWorkloadRating(updatedSlot.biofeedback?.workload ?? 2);
+      }
+    }
+  };
+
+  const handleLogPreExerciseSoreness = async (
+    muscleGroup: PrimaryMuscleGroup,
+    soreness: SorenessRating
+  ) => {
+    const input = {
+      workoutId: workout.id,
+      muscleGroup,
+      soreness,
+    };
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.savePreExerciseSoreness(mesocycle.id, input)
+      : logPreExerciseSoreness(mesocycle, input);
+    setActiveMesocycle(updated);
+    setActiveSorenessMuscle(null);
+  };
+
+  const handleApplySorenessSetReduction = async (
+    muscleGroup: PrimaryMuscleGroup
+  ) => {
+    const input = {
+      workoutId: workout.id,
+      muscleGroup,
+      exercises,
+    };
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.applySorenessCoachingReduction(
+          mesocycle.id,
+          input
+        )
+      : applySorenessSetReduction(mesocycle, input);
+    setActiveMesocycle(updated);
+  };
+
+  const handleOpenPostExerciseBiofeedbackSheet = (slotId: string) => {
+    const slot = workout.exerciseSlots.find((s) => s.id === slotId);
+    setBiofeedbackSlotId(slotId);
+    setJointPainRating(slot?.biofeedback?.jointPain ?? 0);
+    setPumpRating(slot?.biofeedback?.pump ?? 2);
+    setWorkloadRating(slot?.biofeedback?.workload ?? 2);
+  };
+
+  const handleSavePostExerciseBiofeedback = async () => {
+    if (!biofeedbackSlotId) {
+      return;
+    }
+
+    const input = {
+      workoutId: workout.id,
+      exerciseSlotId: biofeedbackSlotId,
+      biofeedback: {
+        jointPain: jointPainRating,
+        pump: pumpRating,
+        workload: workloadRating,
+      },
+      exercises,
+    };
+
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.savePostExerciseBiofeedback(
+          mesocycle.id,
+          input
+        )
+      : submitPostExerciseBiofeedback(mesocycle, input);
+
+    setActiveMesocycle(updated);
+    setBiofeedbackSlotId(null);
   };
 
   const handleAddSetRow = async (exerciseSlotId: string) => {
@@ -1303,6 +1427,30 @@ export function TodayScreen({
     equipmentProfile: equipmentProfile ?? undefined,
   });
 
+  const activeBiofeedbackSlotContext = biofeedbackSlotId
+    ? slots.find((s) => s.slot.id === biofeedbackSlotId) ?? null
+    : null;
+
+  const liveAutoregulationForecast =
+    activeBiofeedbackSlotContext && biofeedbackSlotId
+      ? previewNextWeekAutoregulation(mesocycle, {
+          workoutId: workout.id,
+          exerciseSlotId: biofeedbackSlotId,
+          biofeedback: {
+            jointPain: jointPainRating,
+            pump: pumpRating,
+            workload: workloadRating,
+          },
+          exercises,
+        })
+      : null;
+
+  const liveJointPainCoachingAlert = evaluateJointPainCoachingAlert({
+    jointPain: jointPainRating,
+    pump: pumpRating,
+    workload: workloadRating,
+  });
+
   return (
     <section data-testid="active-workout-logger">
       <header>
@@ -1323,6 +1471,197 @@ export function TodayScreen({
           Finish Workout
         </button>
       </header>
+
+      {activeSorenessMuscle && (
+        <section
+          aria-label="Pre-Exercise Soreness Check"
+          data-testid="pre-exercise-soreness-sheet"
+        >
+          <div>
+            <h2>Pre-Exercise Soreness Check ({activeSorenessMuscle})</h2>
+            <p>
+              How did {activeSorenessMuscle} recover since its previous session?
+            </p>
+          </div>
+          <div>
+            {([1, 2, 3, 4] as const).map((rating) => (
+              <button
+                key={rating}
+                type="button"
+                data-testid={`sheet-soreness-option-${activeSorenessMuscle}-${rating}`}
+                aria-pressed={
+                  workout.sorenessRatings?.[activeSorenessMuscle] === rating
+                }
+                onClick={() =>
+                  void handleLogPreExerciseSoreness(
+                    activeSorenessMuscle,
+                    rating
+                  )
+                }
+              >
+                {rating}: {SORENESS_RATING_LABELS[rating]}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSorenessMuscle(null)}
+          >
+            Dismiss
+          </button>
+        </section>
+      )}
+
+      {activeBiofeedbackSlotContext && (
+        <section
+          aria-label="Post-Exercise Biofeedback Sheet"
+          data-testid="post-exercise-biofeedback-sheet"
+        >
+          <header>
+            <div>
+              <span>3B. Post-Exercise Biofeedback</span>
+              <h2>
+                {activeBiofeedbackSlotContext.exercise?.name ??
+                  'Completed Exercise'}{' '}
+                ({activeBiofeedbackSlotContext.primaryMuscleGroup})
+              </h2>
+            </div>
+            <span>{activeBiofeedbackSlotContext.musclePriority}</span>
+          </header>
+
+          {/* 1. Joint Pain */}
+          <div>
+            <span>1. Joint Pain / Discomfort</span>
+            <div>
+              {([0, 1, 2] as const).map((rating) => (
+                <button
+                  key={rating}
+                  type="button"
+                  data-testid={`biofeedback-joint-pain-${rating}`}
+                  aria-pressed={jointPainRating === rating}
+                  onClick={() => setJointPainRating(rating)}
+                >
+                  {rating}: {JOINT_PAIN_RATING_LABELS[rating]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {liveJointPainCoachingAlert && (
+            <div
+              role="status"
+              data-testid="joint-pain-coaching-alert"
+            >
+              <p>{liveJointPainCoachingAlert.message}</p>
+              <div>
+                <button
+                  type="button"
+                  data-testid="joint-pain-swap-exercise-btn"
+                  onClick={() => {
+                    const targetSlot = activeBiofeedbackSlotContext.slot;
+                    setBiofeedbackSlotId(null);
+                    handleOpenSwapModal(
+                      targetSlot.id,
+                      activeBiofeedbackSlotContext.primaryMuscleGroup,
+                      targetSlot.exerciseId
+                    );
+                    setSwapScope('remainingMicrocycles');
+                  }}
+                >
+                  Swap Exercise
+                </button>
+                <button
+                  type="button"
+                  data-testid="joint-pain-reduce-next-week-btn"
+                  onClick={() => void handleSavePostExerciseBiofeedback()}
+                >
+                  Reduce Next Week Load &amp; Sets
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 2. Muscle Pump */}
+          <div>
+            <span>
+              2. {activeBiofeedbackSlotContext.primaryMuscleGroup} Pump (Cell
+              Swelling)
+            </span>
+            <div>
+              {([1, 2, 3] as const).map((rating) => (
+                <button
+                  key={rating}
+                  type="button"
+                  data-testid={`biofeedback-pump-${rating}`}
+                  aria-pressed={pumpRating === rating}
+                  onClick={() => setPumpRating(rating)}
+                >
+                  {rating}: {PUMP_RATING_LABELS[rating]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 3. Workload / Disruption */}
+          <div>
+            <span>3. Workload / Disruption</span>
+            <div>
+              {([1, 2, 3, 4] as const).map((rating) => (
+                <button
+                  key={rating}
+                  type="button"
+                  data-testid={`biofeedback-workload-${rating}`}
+                  aria-pressed={workloadRating === rating}
+                  onClick={() => setWorkloadRating(rating)}
+                >
+                  {rating}: {WORKLOAD_RATING_LABELS[rating]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Live Engine Forecast Preview */}
+          {liveAutoregulationForecast && (
+            <div data-testid="biofeedback-engine-forecast">
+              <span>
+                Engine Forecast (Week{' '}
+                {liveAutoregulationForecast.nextWeekNumber}
+                {liveAutoregulationForecast.isNextWeekDeload
+                  ? ' Deload'
+                  : ''}
+                ):
+              </span>{' '}
+              <strong>
+                {liveAutoregulationForecast.setDelta > 0
+                  ? `+${liveAutoregulationForecast.setDelta}`
+                  : liveAutoregulationForecast.setDelta}{' '}
+                Set{Math.abs(liveAutoregulationForecast.setDelta) === 1 ? '' : 's'}{' '}
+                ({liveAutoregulationForecast.nextSetCount} Sets) •{' '}
+                {liveAutoregulationForecast.nextPrescription.targetLoad !== null
+                  ? `${liveAutoregulationForecast.nextPrescription.targetLoad} ${mesocycle.loadUnit} × ${liveAutoregulationForecast.nextPrescription.targetReps}`
+                  : 'Unseeded'}{' '}
+                @ {liveAutoregulationForecast.nextPrescription.targetRir} RIR
+              </strong>
+            </div>
+          )}
+
+          <div>
+            <button
+              type="button"
+              data-testid="save-post-exercise-biofeedback-btn"
+              onClick={() => void handleSavePostExerciseBiofeedback()}
+            >
+              Save Biofeedback
+            </button>
+            <button
+              type="button"
+              onClick={() => setBiofeedbackSlotId(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
 
       {swapSlotId && (
         <section
@@ -1418,6 +1757,76 @@ export function TodayScreen({
               )}
             </header>
 
+            {/* Pre-Exercise Soreness Check Strip & Prompt (Screen 3A) */}
+            <div data-testid={`slot-${slotIdx + 1}-soreness-strip`}>
+              <div>
+                <span>Pre-Exercise Soreness ({primaryMuscle}):</span>{' '}
+                {item.sorenessRating !== null ? (
+                  <strong>
+                    ✓ {item.sorenessRating}:{' '}
+                    {SORENESS_RATING_LABELS[item.sorenessRating]}
+                  </strong>
+                ) : (
+                  <span>Not rated yet</span>
+                )}
+              </div>
+              {(item.needsSorenessPrompt || item.sorenessRating === null) && (
+                <div>
+                  {([1, 2, 3, 4] as const).map((rating) => (
+                    <button
+                      key={rating}
+                      type="button"
+                      data-testid={`soreness-option-${primaryMuscle}-${rating}`}
+                      aria-pressed={item.sorenessRating === rating}
+                      onClick={() =>
+                        void handleLogPreExerciseSoreness(primaryMuscle, rating)
+                      }
+                    >
+                      {rating}: {SORENESS_RATING_LABELS[rating]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {item.sorenessCoachingAlert && (
+                <div
+                  role="status"
+                  data-testid={`soreness-coaching-alert-${primaryMuscle}`}
+                >
+                  <p>{item.sorenessCoachingAlert.message}</p>
+                  <button
+                    type="button"
+                    data-testid={`apply-soreness-reduction-${primaryMuscle}`}
+                    onClick={() =>
+                      void handleApplySorenessSetReduction(primaryMuscle)
+                    }
+                  >
+                    Reduce Today&apos;s Sets (-1)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {item.slot.biofeedback && (
+              <div data-testid={`slot-${slotIdx + 1}-biofeedback-summary`}>
+                <span>
+                  Biofeedback Logged: Joint Pain{' '}
+                  {JOINT_PAIN_RATING_LABELS[item.slot.biofeedback.jointPain]} •
+                  Pump {PUMP_RATING_LABELS[item.slot.biofeedback.pump]} •
+                  Workload{' '}
+                  {WORKLOAD_RATING_LABELS[item.slot.biofeedback.workload]}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`edit-biofeedback-slot-${slotIdx + 1}`}
+                  onClick={() =>
+                    handleOpenPostExerciseBiofeedbackSheet(item.slot.id)
+                  }
+                >
+                  Edit Biofeedback
+                </button>
+              </div>
+            )}
+
             <table>
               <thead>
                 <tr>
@@ -1470,12 +1879,19 @@ export function TodayScreen({
                           onChange={(e) => {
                             const raw = e.target.value.trim();
                             const parsed = raw === '' ? null : Number(raw);
-                            void handleUpdateSetRow(setRow.id, {
-                              loggedLoad:
-                                parsed !== null && !Number.isNaN(parsed)
-                                  ? parsed
-                                  : null,
-                            });
+                            void handleUpdateSetRow(
+                              setRow.id,
+                              {
+                                loggedLoad:
+                                  parsed !== null && !Number.isNaN(parsed)
+                                    ? parsed
+                                    : null,
+                              },
+                              {
+                                slotId: item.slot.id,
+                                primaryMuscle,
+                              }
+                            );
                           }}
                         />
                       </td>
@@ -1488,12 +1904,19 @@ export function TodayScreen({
                           onChange={(e) => {
                             const raw = e.target.value.trim();
                             const parsed = raw === '' ? null : Number(raw);
-                            void handleUpdateSetRow(setRow.id, {
-                              loggedReps:
-                                parsed !== null && !Number.isNaN(parsed)
-                                  ? parsed
-                                  : null,
-                            });
+                            void handleUpdateSetRow(
+                              setRow.id,
+                              {
+                                loggedReps:
+                                  parsed !== null && !Number.isNaN(parsed)
+                                    ? parsed
+                                    : null,
+                              },
+                              {
+                                slotId: item.slot.id,
+                                primaryMuscle,
+                              }
+                            );
                           }}
                         />
                       </td>
@@ -1504,9 +1927,16 @@ export function TodayScreen({
                           aria-label={`Slot ${slotIdx + 1} Set ${setRow.setNumber} Done`}
                           checked={setRow.completed}
                           onChange={(e) =>
-                            void handleUpdateSetRow(setRow.id, {
-                              completed: e.target.checked,
-                            })
+                            void handleUpdateSetRow(
+                              setRow.id,
+                              {
+                                completed: e.target.checked,
+                              },
+                              {
+                                slotId: item.slot.id,
+                                primaryMuscle,
+                              }
+                            )
                           }
                         />
                       </td>
@@ -1550,6 +1980,17 @@ export function TodayScreen({
               >
                 ⇄ Swap Exercise
               </button>
+              {item.needsPostExerciseBiofeedback && (
+                <button
+                  type="button"
+                  data-testid={`open-biofeedback-slot-${slotIdx + 1}`}
+                  onClick={() =>
+                    handleOpenPostExerciseBiofeedbackSheet(item.slot.id)
+                  }
+                >
+                  Log Biofeedback
+                </button>
+              )}
             </div>
           </article>
         );

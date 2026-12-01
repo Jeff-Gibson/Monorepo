@@ -1,11 +1,14 @@
 import {
+  ApplySorenessSetReductionInput,
   CreateCustomExerciseInput,
   EquipmentProfile,
   EquipmentType,
   Exercise,
   ExerciseFilterCriteria,
+  LogPreExerciseSorenessInput,
   Mesocycle,
   SetRowPatch,
+  SubmitPostExerciseBiofeedbackInput,
   SwapExerciseInSlotInput,
 } from '@monorepo/workout-domain';
 
@@ -61,6 +64,18 @@ export interface MesocycleRepository {
   swapExerciseSlot(
     mesocycleId: string,
     input: SwapExerciseInSlotInput
+  ): Promise<Mesocycle>;
+  savePreExerciseSoreness(
+    mesocycleId: string,
+    input: LogPreExerciseSorenessInput
+  ): Promise<Mesocycle>;
+  applySorenessCoachingReduction(
+    mesocycleId: string,
+    input: ApplySorenessSetReductionInput
+  ): Promise<Mesocycle>;
+  savePostExerciseBiofeedback(
+    mesocycleId: string,
+    input: SubmitPostExerciseBiofeedbackInput
   ): Promise<Mesocycle>;
   completeWorkout(
     mesocycleId: string,

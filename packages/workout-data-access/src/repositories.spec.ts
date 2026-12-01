@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  calculateWeeklyDirectSets,
   createMaterializedMesocycle,
+  DEFAULT_VOLUME_LANDMARKS,
   getDefaultMusclePriorities,
   getMesocycleMatrixSummary,
   SEEDED_EXERCISES,
@@ -461,6 +463,256 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
           .exerciseId
       ).toBe(frontSquat.id);
     }
+  });
+
+  it('persists pre-exercise Soreness, soreness===4 coaching set reductions, and post-exercise Biofeedback with automatic Week W+1 SetRow and Prescription autoregulation (including progression above static MRV and 1-set floor) in SQLite', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const mesoRepo1 = new SqliteMesocycleRepository(db);
+
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize', // Seeded MRV = 18
+      'Side Delts': 'Grow',
+      Calves: 'Maintain',
+    });
+
+    const barbellBench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!; // minLoadIncrement = 5
+    const inclineDb = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Incline Dumbbell Bench Press'
+    )!; // minLoadIncrement = 5
+    const bayesianRaise = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Bayesian Cable Lateral Raise'
+    )!; // minLoadIncrement = 2.5
+    const calfRaise = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Standing Calf Raise'
+    )!; // minLoadIncrement = 5
+
+    const initialMeso = createMaterializedMesocycle({
+      name: 'SQLite Biofeedback Autoregulation Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4, // W1 (3 RIR), W2 (2 RIR), W3 (1 RIR), W4 (4 RIR Deload)
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper & Calves A',
+          slots: [
+            {
+              id: 'sql-ar-1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: barbellBench.id,
+              week1SetCount: 9,
+              deloadSetCount: 4,
+            },
+            {
+              id: 'sql-ar-2',
+              orderIndex: 2,
+              muscleGroup: 'Side Delts',
+              exerciseId: bayesianRaise.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+            {
+              id: 'sql-ar-3',
+              orderIndex: 3,
+              muscleGroup: 'Calves',
+              exerciseId: calfRaise.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Upper B',
+          slots: [
+            {
+              id: 'sql-ar-4',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: inclineDb.id,
+              week1SetCount: 9,
+              deloadSetCount: 4,
+            },
+          ],
+        },
+      ],
+      now: '2026-07-15T08:00:00.000Z',
+    });
+
+    await mesoRepo1.save(initialMeso);
+    const w1d1 = initialMeso.microcycles[0].workouts[0];
+
+    await mesoRepo1.startWorkout(
+      initialMeso.id,
+      w1d1.id,
+      '2026-07-15T08:01:00.000Z'
+    );
+
+    // 1. Save Pre-Exercise Soreness ratings: Chest = 1 (Never got sore), Side Delts = 2 (Healed a couple days ago), Calves = 4 (Still sore today)
+    await mesoRepo1.savePreExerciseSoreness(initialMeso.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Chest',
+      soreness: 1,
+      now: '2026-07-15T08:02:00.000Z',
+    });
+    await mesoRepo1.savePreExerciseSoreness(initialMeso.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Side Delts',
+      soreness: 2,
+      now: '2026-07-15T08:02:15.000Z',
+    });
+    await mesoRepo1.savePreExerciseSoreness(initialMeso.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Calves',
+      soreness: 4,
+      now: '2026-07-15T08:02:30.000Z',
+    });
+
+    // Re-instantiate repository to verify soreness persistence in SQLite
+    const mesoRepo2 = new SqliteMesocycleRepository(db);
+    const afterSoreness = await mesoRepo2.findById(initialMeso.id);
+    expect(afterSoreness?.microcycles[0].workouts[0].sorenessRatings).toEqual({
+      Chest: 1,
+      'Side Delts': 2,
+      Calves: 4,
+    });
+
+    // 2. Apply soreness === 4 coaching set reduction for Calves in today's Workout (reduces Calves slot from 2 sets to 1 set, and calling again preserves the 1-set floor)
+    await mesoRepo2.applySorenessCoachingReduction(initialMeso.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Calves',
+      now: '2026-07-15T08:03:00.000Z',
+    });
+    await mesoRepo2.applySorenessCoachingReduction(initialMeso.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Calves',
+      now: '2026-07-15T08:03:10.000Z',
+    });
+
+    const mesoRepo3 = new SqliteMesocycleRepository(db);
+    const afterReduction = await mesoRepo3.findById(initialMeso.id);
+    const calfSlotW1AfterReduction =
+      afterReduction!.microcycles[0].workouts[0].exerciseSlots[2];
+    expect(calfSlotW1AfterReduction.setRows.length).toBe(1);
+
+    // 3. Log all 9 sets of Barbell Bench Press at 200 lbs x 8 reps and save Post-Exercise Biofeedback (jointPain: 0, pump: 1, workload: 1)
+    // Chest starts at 18 direct sets/wk (= static MRV 18). With Emphasize priority and soreness=1, pump=1, workload=1,
+    // Week 2 Barbell Bench Press must increase by +2 sets (9 -> 11 sets, total Chest = 20 sets/wk > 18 MRV!) and step up load to 205 lbs x 8 @ 2 RIR.
+    const benchSlotW1 =
+      afterReduction!.microcycles[0].workouts[0].exerciseSlots[0];
+    for (const sr of benchSlotW1.setRows) {
+      await mesoRepo3.saveSetRow(
+        initialMeso.id,
+        sr.id,
+        { loggedLoad: 200, loggedReps: 8, completed: true },
+        '2026-07-15T08:15:00.000Z'
+      );
+    }
+
+    await mesoRepo3.savePostExerciseBiofeedback(initialMeso.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: benchSlotW1.id,
+      biofeedback: { jointPain: 0, pump: 1, workload: 1 },
+      now: '2026-07-15T08:16:00.000Z',
+    });
+
+    // 4. Log all 3 sets of Bayesian Cable Lateral Raise at 30 lbs x 14 reps (minLoadIncrement = 2.5 -> 8.33% > 7.5% -> +1 rep progression to 30 lbs x 15 reps @ 2 RIR, +1 set to 4 sets)
+    const sideDeltSlotW1 =
+      afterReduction!.microcycles[0].workouts[0].exerciseSlots[1];
+    for (const sr of sideDeltSlotW1.setRows) {
+      await mesoRepo3.saveSetRow(
+        initialMeso.id,
+        sr.id,
+        { loggedLoad: 30, loggedReps: 14, completed: true },
+        '2026-07-15T08:25:00.000Z'
+      );
+    }
+
+    await mesoRepo3.savePostExerciseBiofeedback(initialMeso.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: sideDeltSlotW1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      now: '2026-07-15T08:26:00.000Z',
+    });
+
+    // 5. Log the 1 set of Standing Calf Raise at 160 lbs x 15 reps and save severe Joint Pain (jointPain: 2, pump: 2, workload: 4)
+    // Week 2 Calves slot starts at 2 sets -> reduces by -1 to 1 set, and reduces load from 160 to 155 lbs @ 2 RIR.
+    await mesoRepo3.saveSetRow(
+      initialMeso.id,
+      calfSlotW1AfterReduction.setRows[0].id,
+      { loggedLoad: 160, loggedReps: 15, completed: true },
+      '2026-07-15T08:30:00.000Z'
+    );
+
+    await mesoRepo3.savePostExerciseBiofeedback(initialMeso.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: calfSlotW1AfterReduction.id,
+      biofeedback: { jointPain: 2, pump: 2, workload: 4 },
+      now: '2026-07-15T08:31:00.000Z',
+    });
+
+    // Re-instantiate repository from SQLite to verify full round-trip persistence of Biofeedback and Week 2 autoregulated SetRows & Prescriptions
+    const mesoRepo4 = new SqliteMesocycleRepository(db);
+    const reloaded = await mesoRepo4.findById(initialMeso.id);
+    expect(reloaded).not.toBeNull();
+
+    // Verify Week 1 Slot Biofeedback in SQLite
+    const w1Slots = reloaded!.microcycles[0].workouts[0].exerciseSlots;
+    expect(w1Slots[0].biofeedback).toEqual({
+      jointPain: 0,
+      pump: 1,
+      workload: 1,
+    });
+    expect(w1Slots[1].biofeedback).toEqual({
+      jointPain: 0,
+      pump: 2,
+      workload: 2,
+    });
+    expect(w1Slots[2].biofeedback).toEqual({
+      jointPain: 2,
+      pump: 2,
+      workload: 4,
+    });
+
+    // Verify Week 2 Autoregulated Slots in SQLite
+    const w2Slots = reloaded!.microcycles[1].workouts[0].exerciseSlots;
+
+    // Slot 1: Barbell Bench Press -> 11 sets (20 weekly Chest sets > 18 static MRV!), 205 lbs x 8 reps @ 2 RIR
+    expect(w2Slots[0].setRows.length).toBe(11);
+    expect(w2Slots[0].setRows[0].prescription).toEqual({
+      targetRir: 2,
+      targetLoad: 205,
+      targetReps: 8,
+    });
+    const w2DirectSets = calculateWeeklyDirectSets(
+      reloaded!.microcycles[1],
+      SEEDED_EXERCISES
+    );
+    expect(w2DirectSets.Chest).toBe(20);
+    expect(w2DirectSets.Chest).toBeGreaterThan(
+      DEFAULT_VOLUME_LANDMARKS.Chest.mrv
+    );
+
+    // Slot 2: Bayesian Cable Lateral Raise -> 4 sets (+1 set), 30 lbs x 15 reps (+1 rep fallback since 2.5/30 > 7.5%) @ 2 RIR
+    expect(w2Slots[1].setRows.length).toBe(4);
+    expect(w2Slots[1].setRows[0].prescription).toEqual({
+      targetRir: 2,
+      targetLoad: 30,
+      targetReps: 15,
+    });
+
+    // Slot 3: Standing Calf Raise -> 1 set (1-set minimum floor enforced!), 155 lbs x 15 reps @ 2 RIR
+    expect(w2Slots[2].setRows.length).toBe(1);
+    expect(w2Slots[2].setRows[0].prescription).toEqual({
+      targetRir: 2,
+      targetLoad: 155,
+      targetReps: 15,
+    });
   });
 });
 

@@ -1,9 +1,15 @@
 import {
   addSetRowToSlot,
+  applySorenessSetReduction,
+  ApplySorenessSetReductionInput,
+  EquipmentType,
+  Exercise,
   ExerciseBiofeedback,
   ExerciseSlot,
   finishWorkout,
   LoadUnit,
+  logPreExerciseSoreness,
+  LogPreExerciseSorenessInput,
   Mesocycle,
   MesocycleStartMethod,
   MesocycleStatus,
@@ -13,10 +19,13 @@ import {
   PrebuiltTemplateId,
   PrimaryMuscleGroup,
   removeSetRowFromSlot,
+  SecondaryMuscleGroup,
   SetRow,
   SetRowPatch,
   SorenessRating,
   startWorkout,
+  submitPostExerciseBiofeedback,
+  SubmitPostExerciseBiofeedbackInput,
   swapExerciseInSlot,
   SwapExerciseInSlotInput,
   updateSetRow,
@@ -435,6 +444,73 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     const existing = await this.requireMesocycle(mesocycleId);
     const updated = swapExerciseInSlot(existing, input);
     return this.save(updated);
+  }
+
+  async savePreExerciseSoreness(
+    mesocycleId: string,
+    input: LogPreExerciseSorenessInput
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = logPreExerciseSoreness(existing, input);
+    return this.save(updated);
+  }
+
+  async applySorenessCoachingReduction(
+    mesocycleId: string,
+    input: ApplySorenessSetReductionInput
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const exercises = input.exercises ?? this.loadExercisesCatalog();
+    const updated = applySorenessSetReduction(existing, {
+      ...input,
+      exercises,
+    });
+    return this.save(updated);
+  }
+
+  async savePostExerciseBiofeedback(
+    mesocycleId: string,
+    input: SubmitPostExerciseBiofeedbackInput
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const exercises = input.exercises ?? this.loadExercisesCatalog();
+    const updated = submitPostExerciseBiofeedback(existing, {
+      ...input,
+      exercises,
+    });
+    return this.save(updated);
+  }
+
+  private loadExercisesCatalog(): Exercise[] {
+    const rows = this.db.sqlite
+      .prepare('SELECT * FROM exercises WHERE deleted_at IS NULL')
+      .all() as unknown as {
+      id: string;
+      name: string;
+      primary_muscle_group: string;
+      secondary_muscle_groups_json: string;
+      equipment_type: string;
+      min_load_increment: number;
+      is_custom: number;
+      created_at: string;
+      updated_at: string;
+      deleted_at: string | null;
+    }[];
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      primaryMuscleGroup: row.primary_muscle_group as PrimaryMuscleGroup,
+      secondaryMuscleGroups: JSON.parse(
+        row.secondary_muscle_groups_json
+      ) as SecondaryMuscleGroup[],
+      equipmentType: row.equipment_type as EquipmentType,
+      minLoadIncrement: Number(row.min_load_increment),
+      isCustom: Boolean(row.is_custom),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at ?? null,
+    }));
   }
 
   async completeWorkout(

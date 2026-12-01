@@ -36,6 +36,36 @@ export type JointPainRating = 0 | 1 | 2;
 export type PumpRating = 1 | 2 | 3;
 export type WorkloadRating = 1 | 2 | 3 | 4;
 
+export const SORENESS_RATING_LABELS: Readonly<Record<SorenessRating, string>> =
+  {
+    1: 'Never got sore',
+    2: 'Healed a couple days ago',
+    3: 'Healed just on time',
+    4: 'Still sore today',
+  };
+
+export const JOINT_PAIN_RATING_LABELS: Readonly<
+  Record<JointPainRating, string>
+> = {
+  0: 'None',
+  1: 'Mild',
+  2: 'Severe',
+};
+
+export const PUMP_RATING_LABELS: Readonly<Record<PumpRating, string>> = {
+  1: 'Low',
+  2: 'Moderate',
+  3: 'Amazing',
+};
+
+export const WORKLOAD_RATING_LABELS: Readonly<Record<WorkloadRating, string>> =
+  {
+    1: 'Easy',
+    2: 'Good',
+    3: 'Pushed to limits',
+    4: 'Too much',
+  };
+
 export interface ExerciseBiofeedback {
   readonly jointPain: JointPainRating;
   readonly pump: PumpRating;
@@ -1155,12 +1185,18 @@ export function getPreviousExerciseSlotPerformance(
 export interface TodayExerciseSlotContext {
   readonly slot: ExerciseSlot;
   readonly exercise: Exercise | null;
+  readonly primaryMuscleGroup: PrimaryMuscleGroup;
   readonly musclePriority: MusclePriority;
   readonly setRows: readonly SetRow[];
   readonly setCount: number;
   readonly prescription: Prescription;
   readonly isUnseeded: boolean;
   readonly previousPerformance: PreviousExerciseSlotPerformance | null;
+  readonly needsSorenessPrompt: boolean;
+  readonly sorenessRating: SorenessRating | null;
+  readonly sorenessCoachingAlert: SorenessCoachingAlert | null;
+  readonly needsPostExerciseBiofeedback: boolean;
+  readonly postExerciseCoachingAlert: JointPainCoachingAlert | null;
 }
 
 export interface TodayWorkoutContext {
@@ -1230,12 +1266,27 @@ export function getTodayWorkoutContext(
     return {
       slot,
       exercise,
+      primaryMuscleGroup: primaryMuscle,
       musclePriority,
       setRows: activeSetRows,
       setCount: activeSetRows.length,
       prescription: firstRowPrescription,
       isUnseeded,
       previousPerformance,
+      needsSorenessPrompt: needsPreExerciseSorenessPrompt(
+        workout,
+        slot.id,
+        exercises
+      ),
+      sorenessRating: workout.sorenessRatings?.[primaryMuscle] ?? null,
+      sorenessCoachingAlert: evaluateSorenessCoachingAlert(
+        workout,
+        primaryMuscle
+      ),
+      needsPostExerciseBiofeedback: needsPostExerciseBiofeedbackPrompt(slot),
+      postExerciseCoachingAlert: evaluateJointPainCoachingAlert(
+        slot.biofeedback
+      ),
     };
   });
 
@@ -1775,3 +1826,885 @@ export function swapExerciseInSlot(
     }),
   };
 }
+
+function resolveSlotPrimaryMuscleGroup(
+  slot: ExerciseSlot,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): PrimaryMuscleGroup {
+  const found = exercises.find((ex) => ex.id === slot.exerciseId);
+  return found?.primaryMuscleGroup ?? slot.muscleGroup;
+}
+
+export function needsPreExerciseSorenessPrompt(
+  workout: Workout,
+  exerciseSlotId: string,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): boolean {
+  if (workout.deletedAt !== null) {
+    return false;
+  }
+
+  const activeSlots = [...workout.exerciseSlots]
+    .filter((s) => s.deletedAt === null)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  const targetSlot = activeSlots.find((s) => s.id === exerciseSlotId);
+  if (!targetSlot) {
+    return false;
+  }
+
+  const primaryMuscle = resolveSlotPrimaryMuscleGroup(targetSlot, exercises);
+  if (workout.sorenessRatings?.[primaryMuscle] !== undefined) {
+    return false;
+  }
+
+  const slotsForMuscle = activeSlots.filter(
+    (s) => resolveSlotPrimaryMuscleGroup(s, exercises) === primaryMuscle
+  );
+  if (slotsForMuscle.length === 0 || slotsForMuscle[0].id !== exerciseSlotId) {
+    return false;
+  }
+
+  const anySetCompletedForMuscle = slotsForMuscle.some((s) =>
+    s.setRows.some((sr) => sr.deletedAt === null && sr.completed)
+  );
+
+  return !anySetCompletedForMuscle;
+}
+
+export interface LogPreExerciseSorenessInput {
+  readonly workoutId: string;
+  readonly muscleGroup: PrimaryMuscleGroup;
+  readonly soreness: SorenessRating;
+  readonly now?: string;
+}
+
+export function logPreExerciseSoreness(
+  mesocycle: Mesocycle,
+  input: LogPreExerciseSorenessInput
+): Mesocycle {
+  const timestamp = input.now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      if (!micro.workouts.some((w) => w.id === input.workoutId)) {
+        return micro;
+      }
+
+      return {
+        ...micro,
+        updatedAt: timestamp,
+        workouts: micro.workouts.map((workout) => {
+          if (workout.id !== input.workoutId) {
+            return workout;
+          }
+
+          return {
+            ...workout,
+            sorenessRatings: {
+              ...(workout.sorenessRatings ?? {}),
+              [input.muscleGroup]: input.soreness,
+            },
+            updatedAt: timestamp,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+export interface SorenessCoachingAlert {
+  readonly muscleGroup: PrimaryMuscleGroup;
+  readonly soreness: SorenessRating;
+  readonly recommendedSetReduction: number;
+  readonly message: string;
+}
+
+export function evaluateSorenessCoachingAlert(
+  workoutOrSoreness: Workout | SorenessRating,
+  muscleGroup: PrimaryMuscleGroup
+): SorenessCoachingAlert | null {
+  const soreness: SorenessRating | undefined =
+    typeof workoutOrSoreness === 'number'
+      ? workoutOrSoreness
+      : workoutOrSoreness.sorenessRatings?.[muscleGroup];
+
+  if (soreness !== 4) {
+    return null;
+  }
+
+  return {
+    muscleGroup,
+    soreness: 4,
+    recommendedSetReduction: 1,
+    message: `${muscleGroup} is still sore today (4/4). Consider reducing working sets by 1 set per slot in today's workout to aid recovery.`,
+  };
+}
+
+export interface ApplySorenessSetReductionInput {
+  readonly workoutId: string;
+  readonly muscleGroup: PrimaryMuscleGroup;
+  readonly exercises?: readonly Exercise[];
+  readonly now?: string;
+}
+
+export function applySorenessSetReduction(
+  mesocycle: Mesocycle,
+  input: ApplySorenessSetReductionInput
+): Mesocycle {
+  const timestamp = input.now ?? new Date().toISOString();
+  const catalog = input.exercises ?? SEEDED_EXERCISES;
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      if (!micro.workouts.some((w) => w.id === input.workoutId)) {
+        return micro;
+      }
+
+      return {
+        ...micro,
+        updatedAt: timestamp,
+        workouts: micro.workouts.map((workout) => {
+          if (workout.id !== input.workoutId) {
+            return workout;
+          }
+
+          let workoutChanged = false;
+          const exerciseSlots = workout.exerciseSlots.map((slot) => {
+            if (slot.deletedAt !== null) {
+              return slot;
+            }
+            const primaryMuscle = resolveSlotPrimaryMuscleGroup(slot, catalog);
+            if (primaryMuscle !== input.muscleGroup) {
+              return slot;
+            }
+
+            const activeRows = [...slot.setRows]
+              .filter((sr) => sr.deletedAt === null)
+              .sort((a, b) => a.setNumber - b.setNumber);
+
+            if (activeRows.length <= 1) {
+              return slot;
+            }
+
+            const lastUncompletedRow = [...activeRows]
+              .reverse()
+              .find((sr) => !sr.completed);
+
+            if (!lastUncompletedRow) {
+              return slot;
+            }
+
+            workoutChanged = true;
+            let nextSetNumber = 1;
+            const nextRows = slot.setRows.map((sr) => {
+              if (sr.id === lastUncompletedRow.id) {
+                return {
+                  ...sr,
+                  deletedAt: timestamp,
+                  updatedAt: timestamp,
+                };
+              }
+              if (sr.deletedAt !== null) {
+                return sr;
+              }
+              const renumbered = {
+                ...sr,
+                setNumber: nextSetNumber,
+                updatedAt: timestamp,
+              };
+              nextSetNumber += 1;
+              return renumbered;
+            });
+
+            return {
+              ...slot,
+              setRows: nextRows,
+              updatedAt: timestamp,
+            };
+          });
+
+          return workoutChanged
+            ? { ...workout, exerciseSlots, updatedAt: timestamp }
+            : workout;
+        }),
+      };
+    }),
+  };
+}
+
+export function needsPostExerciseBiofeedbackPrompt(
+  slot: ExerciseSlot
+): boolean {
+  if (slot.deletedAt !== null) {
+    return false;
+  }
+  if (slot.biofeedback !== null && slot.biofeedback !== undefined) {
+    return false;
+  }
+
+  const activeRows = slot.setRows.filter((sr) => sr.deletedAt === null);
+  if (activeRows.length === 0) {
+    return false;
+  }
+
+  return activeRows.every((sr) => sr.completed);
+}
+
+export type JointPainRecommendedAction = 'SwapExercise' | 'ReduceLoadAndSets';
+
+export interface JointPainCoachingAlert {
+  readonly jointPain: JointPainRating;
+  readonly recommendedActions: readonly JointPainRecommendedAction[];
+  readonly message: string;
+}
+
+export function evaluateJointPainCoachingAlert(
+  biofeedbackOrJointPain: ExerciseBiofeedback | JointPainRating | null | undefined
+): JointPainCoachingAlert | null {
+  if (biofeedbackOrJointPain === null || biofeedbackOrJointPain === undefined) {
+    return null;
+  }
+
+  const jointPain =
+    typeof biofeedbackOrJointPain === 'number'
+      ? biofeedbackOrJointPain
+      : biofeedbackOrJointPain.jointPain;
+
+  if (jointPain !== 2) {
+    return null;
+  }
+
+  return {
+    jointPain: 2,
+    recommendedActions: ['SwapExercise', 'ReduceLoadAndSets'],
+    message:
+      'Severe joint pain (2/2) reported. Protect your joints by swapping this Exercise or reducing next week’s load and working sets.',
+  };
+}
+
+export type ProgressionDecisionType =
+  | 'StepUpLoad'
+  | 'StepUpReps'
+  | 'HoldSteady'
+  | 'ReduceLoadForJointPain'
+  | 'Deload';
+
+export interface LoadAndRepProgressionInput {
+  readonly workingLoad: number | null;
+  readonly workingReps: number | null;
+  readonly targetLoad?: number | null;
+  readonly targetReps?: number | null;
+  readonly minLoadIncrement: number;
+  readonly nextWeekTargetRir: number;
+  readonly isNextWeekDeload?: boolean;
+  readonly jointPain?: JointPainRating;
+  readonly workload?: WorkloadRating;
+  readonly targetRepsAchieved?: boolean;
+}
+
+export interface NextWeekPrescriptionResult extends Prescription {
+  readonly targetRir: number;
+  readonly targetLoad: number | null;
+  readonly targetReps: number | null;
+  readonly decision: ProgressionDecisionType;
+  readonly incrementRatio: number | null;
+}
+
+export const MAX_LOAD_STEP_UP_RATIO = 0.075;
+
+export function computeLoadAndRepProgression(
+  input: LoadAndRepProgressionInput
+): NextWeekPrescriptionResult {
+  const workingLoad = input.workingLoad ?? input.targetLoad ?? null;
+  const workingReps = input.workingReps ?? input.targetReps ?? null;
+
+  if (workingLoad === null || workingReps === null) {
+    return {
+      targetRir: input.nextWeekTargetRir,
+      targetLoad: workingLoad,
+      targetReps: workingReps,
+      decision: input.isNextWeekDeload ? 'Deload' : 'HoldSteady',
+      incrementRatio: null,
+    };
+  }
+
+  const jointPain = input.jointPain ?? 0;
+  const workload = input.workload ?? 2;
+  const increment = Math.max(0, input.minLoadIncrement);
+  const incrementRatio = workingLoad > 0 ? increment / workingLoad : null;
+
+  if (jointPain === 2) {
+    const reducedLoad =
+      workingLoad > 0
+        ? Number(Math.max(0, workingLoad - increment).toFixed(4))
+        : 0;
+    const baseReps = input.targetReps ?? workingReps;
+    return {
+      targetRir: input.nextWeekTargetRir,
+      targetLoad: reducedLoad,
+      targetReps: Math.min(workingReps, baseReps),
+      decision: 'ReduceLoadForJointPain',
+      incrementRatio,
+    };
+  }
+
+  if (input.isNextWeekDeload) {
+    return {
+      targetRir: input.nextWeekTargetRir,
+      targetLoad: workingLoad,
+      targetReps: workingReps,
+      decision: 'Deload',
+      incrementRatio,
+    };
+  }
+
+  const targetRepsAchieved =
+    input.targetRepsAchieved !== undefined
+      ? input.targetRepsAchieved
+      : input.targetReps !== null && input.targetReps !== undefined
+      ? workingReps >= input.targetReps
+      : workingReps > 0;
+
+  if (!targetRepsAchieved || workload === 4) {
+    return {
+      targetRir: input.nextWeekTargetRir,
+      targetLoad: input.targetLoad ?? workingLoad,
+      targetReps: input.targetReps ?? workingReps,
+      decision: 'HoldSteady',
+      incrementRatio,
+    };
+  }
+
+  if (
+    workingLoad > 0 &&
+    incrementRatio !== null &&
+    incrementRatio <= MAX_LOAD_STEP_UP_RATIO + 1e-9
+  ) {
+    return {
+      targetRir: input.nextWeekTargetRir,
+      targetLoad: Number((workingLoad + increment).toFixed(4)),
+      targetReps: workingReps,
+      decision: 'StepUpLoad',
+      incrementRatio,
+    };
+  }
+
+  return {
+    targetRir: input.nextWeekTargetRir,
+    targetLoad: workingLoad,
+    targetReps: workingReps + 1,
+    decision: 'StepUpReps',
+    incrementRatio,
+  };
+}
+
+export const calculateNextWeekPrescription = computeLoadAndRepProgression;
+
+export type VolumeSetDelta = -1 | 0 | 1 | 2;
+
+export interface CalculateVolumeSetDeltaInput {
+  readonly musclePriority: MusclePriority;
+  readonly soreness?: SorenessRating | null;
+  readonly jointPain: JointPainRating;
+  readonly pump: PumpRating;
+  readonly workload: WorkloadRating;
+  readonly targetRepsAchieved?: boolean;
+  readonly currentWeeklyDirectSets?: number;
+  readonly mrv?: number;
+}
+
+export function calculateVolumeSetDelta(
+  input: CalculateVolumeSetDeltaInput
+): VolumeSetDelta {
+  const soreness = input.soreness ?? 2;
+  const targetRepsAchieved = input.targetRepsAchieved ?? true;
+
+  // Safety / overreaching reduction (-1):
+  // Severe joint pain, still sore today, excessive workload, or missed target reps
+  if (
+    input.jointPain === 2 ||
+    soreness === 4 ||
+    input.workload === 4 ||
+    !targetRepsAchieved
+  ) {
+    return -1;
+  }
+
+  // Maintain priority never adds volume; keeps volume steady (0) unless reduction (-1) was triggered above
+  if (input.musclePriority === 'Maintain') {
+    return 0;
+  }
+
+  // Mild joint pain or pushed-to-limits workload holds volume steady (0)
+  if (input.jointPain === 1 || input.workload === 3) {
+    return 0;
+  }
+
+  // Healed just on time (soreness === 3) with amazing pump (pump === 3) holds volume steady (0)
+  if (soreness === 3 && input.pump === 3) {
+    return 0;
+  }
+
+  // CRITICAL SPEC INVARIANT: Seeded population MRV never hard-clamps upward volume progression!
+  if (input.musclePriority === 'Emphasize') {
+    if (soreness <= 2 && input.pump === 1 && input.workload === 1) {
+      return 2;
+    }
+    return 1;
+  }
+
+  // Grow priority
+  if (soreness <= 3 && input.workload <= 2 && input.pump <= 2) {
+    return 1;
+  }
+  if (soreness === 1 && input.workload === 1) {
+    return 1;
+  }
+
+  return 0;
+}
+
+export interface SubmitPostExerciseBiofeedbackInput {
+  readonly workoutId: string;
+  readonly exerciseSlotId: string;
+  readonly biofeedback: ExerciseBiofeedback;
+  readonly exercises?: readonly Exercise[];
+  readonly now?: string;
+}
+
+export interface AutoregulationForecast {
+  readonly nextWeekNumber: number;
+  readonly isNextWeekDeload: boolean;
+  readonly setDelta: VolumeSetDelta;
+  readonly currentSetCount: number;
+  readonly nextSetCount: number;
+  readonly nextPrescription: NextWeekPrescriptionResult;
+  readonly coachingAlert: JointPainCoachingAlert | null;
+}
+
+function findLatestSorenessForMuscle(
+  mesocycle: Mesocycle,
+  upToWeekNumber: number,
+  currentWorkout: Workout,
+  muscleGroup: PrimaryMuscleGroup
+): SorenessRating {
+  const todayRating = currentWorkout.sorenessRatings?.[muscleGroup];
+  if (todayRating !== undefined) {
+    return todayRating;
+  }
+
+  const orderedMicros = [...mesocycle.microcycles]
+    .filter((m) => m.deletedAt === null && m.weekNumber <= upToWeekNumber)
+    .sort((a, b) => b.weekNumber - a.weekNumber);
+
+  for (const micro of orderedMicros) {
+    const orderedWorkouts = [...micro.workouts]
+      .filter((w) => w.deletedAt === null)
+      .sort((a, b) => b.dayNumber - a.dayNumber);
+
+    for (const w of orderedWorkouts) {
+      const rating = w.sorenessRatings?.[muscleGroup];
+      if (rating !== undefined) {
+        return rating;
+      }
+    }
+  }
+
+  return 2;
+}
+
+function adjustSlotSetRowsToTargetCount(
+  slot: ExerciseSlot,
+  targetSetCount: number,
+  nextPrescription: Prescription,
+  timestamp: string
+): ExerciseSlot {
+  const safeTargetCount = Math.max(1, targetSetCount);
+  const activeRows = [...slot.setRows]
+    .filter((sr) => sr.deletedAt === null)
+    .sort((a, b) => a.setNumber - b.setNumber);
+  const deletedRows = slot.setRows.filter((sr) => sr.deletedAt !== null);
+
+  let nextActiveRows: SetRow[];
+  const newlySoftDeletedRows: SetRow[] = [];
+
+  if (activeRows.length === safeTargetCount) {
+    nextActiveRows = activeRows.map((sr, idx) => ({
+      ...sr,
+      setNumber: idx + 1,
+      prescription: { ...nextPrescription },
+      updatedAt: timestamp,
+    }));
+  } else if (activeRows.length < safeTargetCount) {
+    const updatedExisting = activeRows.map((sr, idx) => ({
+      ...sr,
+      setNumber: idx + 1,
+      prescription: { ...nextPrescription },
+      updatedAt: timestamp,
+    }));
+    const toAddCount = safeTargetCount - activeRows.length;
+    const addedRows: SetRow[] = Array.from({ length: toAddCount }, (_, i) => ({
+      id: generateUuidV4(),
+      exerciseSlotId: slot.id,
+      setNumber: activeRows.length + i + 1,
+      prescription: { ...nextPrescription },
+      loggedLoad: null,
+      loggedReps: null,
+      completed: false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+    }));
+    nextActiveRows = [...updatedExisting, ...addedRows];
+  } else {
+    const kept = activeRows.slice(0, safeTargetCount).map((sr, idx) => ({
+      ...sr,
+      setNumber: idx + 1,
+      prescription: { ...nextPrescription },
+      updatedAt: timestamp,
+    }));
+    const excess = activeRows.slice(safeTargetCount).map((sr) => ({
+      ...sr,
+      deletedAt: timestamp,
+      updatedAt: timestamp,
+    }));
+    nextActiveRows = kept;
+    newlySoftDeletedRows.push(...excess);
+  }
+
+  return {
+    ...slot,
+    setRows: [...nextActiveRows, ...deletedRows, ...newlySoftDeletedRows],
+    updatedAt: timestamp,
+  };
+}
+
+export function previewNextWeekAutoregulation(
+  mesocycle: Mesocycle,
+  input: SubmitPostExerciseBiofeedbackInput
+): AutoregulationForecast | null {
+  const catalog = input.exercises ?? SEEDED_EXERCISES;
+
+  let currentMicro: Microcycle | null = null;
+  let currentWorkout: Workout | null = null;
+  let currentSlot: ExerciseSlot | null = null;
+
+  for (const micro of mesocycle.microcycles) {
+    if (micro.deletedAt !== null) continue;
+    for (const workout of micro.workouts) {
+      if (workout.deletedAt !== null || workout.id !== input.workoutId) {
+        continue;
+      }
+      const slot = workout.exerciseSlots.find(
+        (s) => s.deletedAt === null && s.id === input.exerciseSlotId
+      );
+      if (slot) {
+        currentMicro = micro;
+        currentWorkout = workout;
+        currentSlot = slot;
+        break;
+      }
+    }
+  }
+
+  if (!currentMicro || !currentWorkout || !currentSlot) {
+    return null;
+  }
+
+  const nextMicro =
+    mesocycle.microcycles.find(
+      (m) =>
+        m.deletedAt === null &&
+        m.weekNumber === currentMicro!.weekNumber + 1
+    ) ?? null;
+
+  const nextWeekNumber = nextMicro
+    ? nextMicro.weekNumber
+    : currentMicro.weekNumber + 1;
+  const isNextWeekDeload = nextMicro ? nextMicro.isDeload : false;
+  const nextWeekTargetRir = nextMicro
+    ? nextMicro.targetRir
+    : currentMicro.targetRir;
+
+  const exercise =
+    catalog.find((ex) => ex.id === currentSlot!.exerciseId) ?? null;
+  const primaryMuscle =
+    exercise?.primaryMuscleGroup ?? currentSlot.muscleGroup;
+  const minLoadIncrement = exercise?.minLoadIncrement ?? 5;
+  const musclePriority =
+    mesocycle.musclePriorities[primaryMuscle] ?? 'Maintain';
+
+  const activeRows = [...currentSlot.setRows]
+    .filter((sr) => sr.deletedAt === null)
+    .sort((a, b) => a.setNumber - b.setNumber);
+  const currentSetCount = Math.max(1, activeRows.length);
+
+  const completedRows = activeRows.filter(
+    (sr) => sr.completed && sr.loggedLoad !== null && sr.loggedReps !== null
+  );
+  const loggedRows =
+    completedRows.length > 0
+      ? completedRows
+      : activeRows.filter(
+          (sr) => sr.loggedLoad !== null && sr.loggedReps !== null
+        );
+  const representativeRow = loggedRows[0] ?? activeRows[0];
+
+  const workingLoad =
+    representativeRow?.loggedLoad ??
+    representativeRow?.prescription.targetLoad ??
+    null;
+  const workingReps =
+    representativeRow?.loggedReps ??
+    representativeRow?.prescription.targetReps ??
+    null;
+  const prescribedTargetLoad =
+    representativeRow?.prescription.targetLoad ?? null;
+  const prescribedTargetReps =
+    representativeRow?.prescription.targetReps ?? null;
+
+  const targetRepsAchieved =
+    workingReps === null
+      ? false
+      : prescribedTargetReps === null
+      ? workingReps > 0
+      : workingReps >= prescribedTargetReps;
+
+  const soreness = findLatestSorenessForMuscle(
+    mesocycle,
+    currentMicro.weekNumber,
+    currentWorkout,
+    primaryMuscle
+  );
+
+  const nextPrescription = computeLoadAndRepProgression({
+    workingLoad,
+    workingReps,
+    targetLoad: prescribedTargetLoad,
+    targetReps: prescribedTargetReps,
+    minLoadIncrement,
+    nextWeekTargetRir,
+    isNextWeekDeload,
+    jointPain: input.biofeedback.jointPain,
+    workload: input.biofeedback.workload,
+    targetRepsAchieved,
+  });
+
+  const setDelta: VolumeSetDelta = isNextWeekDeload
+    ? 0
+    : calculateVolumeSetDelta({
+        musclePriority,
+        soreness,
+        jointPain: input.biofeedback.jointPain,
+        pump: input.biofeedback.pump,
+        workload: input.biofeedback.workload,
+        targetRepsAchieved,
+      });
+
+  const nextSetCount = isNextWeekDeload
+    ? Math.max(1, Math.floor(currentSetCount / 2))
+    : Math.max(1, currentSetCount + setDelta);
+
+  const coachingAlert = evaluateJointPainCoachingAlert(input.biofeedback);
+
+  return {
+    nextWeekNumber,
+    isNextWeekDeload,
+    setDelta,
+    currentSetCount,
+    nextSetCount,
+    nextPrescription,
+    coachingAlert,
+  };
+}
+
+export function submitPostExerciseBiofeedback(
+  mesocycle: Mesocycle,
+  input: SubmitPostExerciseBiofeedbackInput
+): Mesocycle {
+  const timestamp = input.now ?? new Date().toISOString();
+  const forecast = previewNextWeekAutoregulation(mesocycle, input);
+  if (!forecast) {
+    return mesocycle;
+  }
+
+  let currentWeekNumber: number | null = null;
+  let currentDayNumber: number | null = null;
+  let currentOrderIndex: number | null = null;
+  let currentExerciseId: string | null = null;
+
+  for (const micro of mesocycle.microcycles) {
+    if (micro.deletedAt !== null) continue;
+    for (const workout of micro.workouts) {
+      if (workout.deletedAt !== null || workout.id !== input.workoutId) {
+        continue;
+      }
+      const slot = workout.exerciseSlots.find(
+        (s) => s.deletedAt === null && s.id === input.exerciseSlotId
+      );
+      if (slot) {
+        currentWeekNumber = micro.weekNumber;
+        currentDayNumber = workout.dayNumber;
+        currentOrderIndex = slot.orderIndex;
+        currentExerciseId = slot.exerciseId;
+        break;
+      }
+    }
+  }
+
+  if (
+    currentWeekNumber === null ||
+    currentDayNumber === null ||
+    currentOrderIndex === null ||
+    currentExerciseId === null
+  ) {
+    return mesocycle;
+  }
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      if (micro.deletedAt !== null) {
+        return micro;
+      }
+
+      // 1. Current Week W: save post-exercise biofeedback on the completed ExerciseSlot
+      if (micro.weekNumber === currentWeekNumber) {
+        return {
+          ...micro,
+          updatedAt: timestamp,
+          workouts: micro.workouts.map((workout) => {
+            if (workout.id !== input.workoutId) {
+              return workout;
+            }
+            return {
+              ...workout,
+              updatedAt: timestamp,
+              exerciseSlots: workout.exerciseSlots.map((slot) => {
+                if (slot.id !== input.exerciseSlotId) {
+                  return slot;
+                }
+                return {
+                  ...slot,
+                  biofeedback: {
+                    jointPain: input.biofeedback.jointPain,
+                    pump: input.biofeedback.pump,
+                    workload: input.biofeedback.workload,
+                  },
+                  updatedAt: timestamp,
+                };
+              }),
+            };
+          }),
+        };
+      }
+
+      // 2. Week W+1: immediately persist autoregulated SetRow count and load/rep Prescription
+      if (micro.weekNumber === currentWeekNumber + 1) {
+        let microChanged = false;
+        const workouts = micro.workouts.map((workout) => {
+          if (
+            workout.deletedAt !== null ||
+            workout.dayNumber !== currentDayNumber ||
+            workout.status === 'Completed'
+          ) {
+            return workout;
+          }
+
+          let workoutChanged = false;
+          const exerciseSlots = workout.exerciseSlots.map((slot) => {
+            const isMatch =
+              slot.deletedAt === null &&
+              (slot.orderIndex === currentOrderIndex ||
+                slot.exerciseId === currentExerciseId);
+
+            if (!isMatch || slot.orderIndex !== currentOrderIndex) {
+              return slot;
+            }
+
+            workoutChanged = true;
+            microChanged = true;
+            return adjustSlotSetRowsToTargetCount(
+              slot,
+              forecast.nextSetCount,
+              {
+                targetRir: micro.targetRir,
+                targetLoad: forecast.nextPrescription.targetLoad,
+                targetReps: forecast.nextPrescription.targetReps,
+              },
+              timestamp
+            );
+          });
+
+          return workoutChanged
+            ? { ...workout, exerciseSlots, updatedAt: timestamp }
+            : workout;
+        });
+
+        return microChanged
+          ? { ...micro, workouts, updatedAt: timestamp }
+          : micro;
+      }
+
+      // 3. Final Deload Week (if later than W+1): keep Deload prescription seeded from latest progression at ~50% set count
+      if (micro.isDeload && micro.weekNumber > currentWeekNumber + 1) {
+        let microChanged = false;
+        const deloadSetCount = Math.max(
+          1,
+          Math.floor(forecast.nextSetCount / 2)
+        );
+
+        const workouts = micro.workouts.map((workout) => {
+          if (
+            workout.deletedAt !== null ||
+            workout.dayNumber !== currentDayNumber ||
+            workout.status === 'Completed'
+          ) {
+            return workout;
+          }
+
+          let workoutChanged = false;
+          const exerciseSlots = workout.exerciseSlots.map((slot) => {
+            if (
+              slot.deletedAt !== null ||
+              slot.orderIndex !== currentOrderIndex
+            ) {
+              return slot;
+            }
+
+            workoutChanged = true;
+            microChanged = true;
+            return adjustSlotSetRowsToTargetCount(
+              slot,
+              deloadSetCount,
+              {
+                targetRir: micro.targetRir,
+                targetLoad: forecast.nextPrescription.targetLoad,
+                targetReps: forecast.nextPrescription.targetReps,
+              },
+              timestamp
+            );
+          });
+
+          return workoutChanged
+            ? { ...workout, exerciseSlots, updatedAt: timestamp }
+            : workout;
+        });
+
+        return microChanged
+          ? { ...micro, workouts, updatedAt: timestamp }
+          : micro;
+      }
+
+      return micro;
+    }),
+  };
+}
+
+export const applyExerciseSlotAutoregulation = submitPostExerciseBiofeedback;
