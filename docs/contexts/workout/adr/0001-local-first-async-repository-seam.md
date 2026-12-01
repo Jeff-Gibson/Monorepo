@@ -1,0 +1,3 @@
+# Local-First Async Repository Seam
+
+The Workout App persists all user training data locally on the device using SQLite, but exposes all persistence strictly through asynchronous Repository interfaces (`ExerciseRepository`, `EquipmentProfileRepository`, `MesocycleRepository`) keyed by UUIDv4 identifiers and carrying `createdAt`, `updatedAt`, and soft-delete `deletedAt` timestamps. Neither UI screens nor the pure hypertrophy engine access SQLite or ORM queries directly. We accept the ceremony of async calls and sync-ready metadata in a local-only v1 so that introducing cloud backup or multi-device sync later is an adapter swap rather than a rewrite of application or domain logic.

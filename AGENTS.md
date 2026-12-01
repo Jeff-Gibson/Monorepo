@@ -22,3 +22,17 @@
 
 
 <!-- nx configuration end-->
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in Linear under the `Jeff-Gibson-Monorepo` team via the connected Linear MCP server; ask the user which Linear project to use before creating issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical triage role labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Multi-context layout (`GLOSSARY-MAP.md` at the repo root pointing to per-context `GLOSSARY.md` files, plus `docs/adr/`). See `docs/agents/domain.md`.
