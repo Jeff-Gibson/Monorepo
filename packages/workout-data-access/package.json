@@ -1,0 +1,11 @@
+{
+  "name": "@monorepo/workout-data-access",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@monorepo/workout-domain": "workspace:*"
+  }
+}

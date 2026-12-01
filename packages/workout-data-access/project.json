@@ -1,0 +1,27 @@
+{
+  "name": "workout-data-access",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/workout-data-access/src",
+  "projectType": "library",
+  "tags": ["scope:workout", "type:data-access"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run packages/workout-data-access"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p packages/workout-data-access/tsconfig.json"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p packages/workout-data-access/tsconfig.json"
+      }
+    }
+  }
+}

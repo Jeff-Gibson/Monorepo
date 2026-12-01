@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@monorepo/workout-domain": ["./packages/workout-domain/src/index.ts"],
+      "@monorepo/workout-data-access": ["./packages/workout-data-access/src/index.ts"],
+      "@monorepo/workout-mobile": ["./apps/workout-mobile/src/index.ts"]
+    }
+  }
+}

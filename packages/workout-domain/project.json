@@ -1,0 +1,27 @@
+{
+  "name": "workout-domain",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/workout-domain/src",
+  "projectType": "library",
+  "tags": ["scope:workout", "type:domain"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run packages/workout-domain"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p packages/workout-domain/tsconfig.json"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p packages/workout-domain/tsconfig.json"
+      }
+    }
+  }
+}

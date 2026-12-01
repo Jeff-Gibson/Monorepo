@@ -1,0 +1,12 @@
+{
+  "name": "@monorepo/workout-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@monorepo/workout-domain": "workspace:*",
+    "@monorepo/workout-data-access": "workspace:*"
+  }
+}
