@@ -45,6 +45,13 @@ import {
   previewNextWeekAutoregulation,
   submitPostExerciseBiofeedback,
   applyExerciseSlotAutoregulation,
+  calculateVolumeLandmarkAnalytics,
+  calculateEstimated1RM,
+  calculateExerciseProgressionAnalytics,
+  getExerciseHistoricalPerformance,
+  calculateBiofeedbackTrends,
+  rolloverMesocycle,
+  cloneMesocycleWithRollover,
 } from './index';
 
 describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
@@ -1937,6 +1944,743 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
     });
   });
 });
+
+describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progression, Biofeedback Trends & Mesocycle Rollover', () => {
+  it('computes Weekly Direct Sets vs. Volume Landmarks across all 14 Muscle Groups with strict 1:1 PrimaryMuscleGroup accounting (0 SecondaryMuscleGroup contribution) and classifies volume zones including AboveMRV', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize', // MV: 6, MEV: 10, MAV: 14, MRV: 18
+      Quads: 'Emphasize', // MV: 6, MEV: 8, MAV: 12, MRV: 16
+      Back: 'Grow', // MV: 6, MEV: 10, MAV: 14, MRV: 18
+      Hamstrings: 'Grow', // MV: 4, MEV: 6, MAV: 10, MRV: 14
+      Biceps: 'Maintain', // MV: 6, MEV: 8, MAV: 12, MRV: 16
+      Calves: 'Maintain', // MV: 6, MEV: 8, MAV: 12, MRV: 16
+    });
+
+    // Incline Dumbbell Bench Press: Primary = Chest, Secondary = ['Front Delts', 'Triceps']
+    const inclineDb = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Incline Dumbbell Bench Press'
+    )!;
+    // High Bar Back Squat: Primary = Quads, Secondary = ['Glutes']
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    // Neutral Grip Lat Pulldown: Primary = Back, Secondary = ['Biceps', 'Rear Delts']
+    const latPulldown = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Neutral Grip Lat Pulldown'
+    )!;
+    // Seated Leg Curl: Primary = Hamstrings, Secondary = []
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+    // Standing Calf Raise: Primary = Calves, Secondary = []
+    const calfRaise = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Standing Calf Raise'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'Analytics Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Full Body A',
+          slots: [
+            {
+              id: 'an-s1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: inclineDb.id,
+              week1SetCount: 20, // 20 direct sets -> AboveMRV (Chest MRV = 18)
+              deloadSetCount: 10,
+            },
+            {
+              id: 'an-s2',
+              orderIndex: 2,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 15, // 15 direct sets -> MAV_to_MRV (Quads MAV=12, MRV=16)
+              deloadSetCount: 7,
+            },
+            {
+              id: 'an-s3',
+              orderIndex: 3,
+              muscleGroup: 'Back',
+              exerciseId: latPulldown.id,
+              week1SetCount: 11, // 11 direct sets -> MEV_to_MAV (Back MEV=10, MAV=14)
+              deloadSetCount: 5,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Full Body B',
+          slots: [
+            {
+              id: 'an-s4',
+              orderIndex: 1,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 5, // 5 direct sets -> MV_to_MEV (Hamstrings MV=4, MEV=6)
+              deloadSetCount: 2,
+            },
+            {
+              id: 'an-s5',
+              orderIndex: 2,
+              muscleGroup: 'Calves',
+              exerciseId: calfRaise.id,
+              week1SetCount: 4, // 4 direct sets -> BelowMV (Calves MV=6)
+              deloadSetCount: 2,
+            },
+          ],
+        },
+      ],
+      now: '2026-08-01T08:00:00.000Z',
+    });
+
+    // Complete 14 of the 20 scheduled Chest sets in Week 1, and all 15 Quads sets
+    const w1d1 = meso.microcycles[0].workouts[0];
+    for (let i = 0; i < 14; i++) {
+      meso = logSetRow(
+        meso,
+        w1d1.exerciseSlots[0].setRows[i].id,
+        { loggedLoad: 80, loggedReps: 10, completed: true },
+        '2026-08-01T08:10:00.000Z'
+      );
+    }
+    for (const sr of w1d1.exerciseSlots[1].setRows) {
+      meso = logSetRow(
+        meso,
+        sr.id,
+        { loggedLoad: 225, loggedReps: 8, completed: true },
+        '2026-08-01T08:25:00.000Z'
+      );
+    }
+
+    const report = calculateVolumeLandmarkAnalytics(
+      meso,
+      1,
+      SEEDED_EXERCISES
+    );
+
+    expect(report.weekNumber).toBe(1);
+    expect(report.isDeload).toBe(false);
+    expect(report.items.length).toBe(14);
+
+    // Chest: 20 scheduled sets (AboveMRV), 14 completed sets (MAV_to_MRV)
+    expect(report.byMuscleGroup.Chest).toMatchObject({
+      muscleGroup: 'Chest',
+      musclePriority: 'Emphasize',
+      landmarks: { mv: 6, mev: 10, mav: 14, mrv: 18 },
+      scheduledDirectSets: 20,
+      completedDirectSets: 14,
+      scheduledVolumeZone: 'AboveMRV',
+      completedVolumeZone: 'MAV_to_MRV',
+    });
+
+    // Quads: 15 scheduled & 15 completed -> MAV_to_MRV
+    expect(report.byMuscleGroup.Quads).toMatchObject({
+      muscleGroup: 'Quads',
+      musclePriority: 'Emphasize',
+      landmarks: { mv: 6, mev: 8, mav: 12, mrv: 16 },
+      scheduledDirectSets: 15,
+      completedDirectSets: 15,
+      scheduledVolumeZone: 'MAV_to_MRV',
+      completedVolumeZone: 'MAV_to_MRV',
+    });
+
+    // Back: 11 scheduled, 0 completed -> scheduled MEV_to_MAV, completed BelowMV
+    expect(report.byMuscleGroup.Back).toMatchObject({
+      muscleGroup: 'Back',
+      musclePriority: 'Grow',
+      landmarks: { mv: 6, mev: 10, mav: 14, mrv: 18 },
+      scheduledDirectSets: 11,
+      completedDirectSets: 0,
+      scheduledVolumeZone: 'MEV_to_MAV',
+      completedVolumeZone: 'BelowMV',
+    });
+
+    // Hamstrings: 5 scheduled -> MV_to_MEV (MV=4, MEV=6)
+    expect(report.byMuscleGroup.Hamstrings).toMatchObject({
+      muscleGroup: 'Hamstrings',
+      musclePriority: 'Grow',
+      landmarks: { mv: 4, mev: 6, mav: 10, mrv: 14 },
+      scheduledDirectSets: 5,
+      completedDirectSets: 0,
+      scheduledVolumeZone: 'MV_to_MEV',
+    });
+
+    // Calves: 4 scheduled -> BelowMV (MV=6)
+    expect(report.byMuscleGroup.Calves).toMatchObject({
+      muscleGroup: 'Calves',
+      musclePriority: 'Maintain',
+      landmarks: { mv: 6, mev: 8, mav: 12, mrv: 16 },
+      scheduledDirectSets: 4,
+      completedDirectSets: 0,
+      scheduledVolumeZone: 'BelowMV',
+    });
+
+    // Secondary Muscle Groups of Incline DB Press (Front Delts, Triceps), Squat (Glutes), and Lat Pulldown (Biceps, Rear Delts)
+    // MUST receive 0 direct sets!
+    expect(report.byMuscleGroup['Front Delts'].scheduledDirectSets).toBe(0);
+    expect(report.byMuscleGroup['Front Delts'].completedDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Triceps.scheduledDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Triceps.completedDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Glutes.scheduledDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Glutes.completedDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Biceps.scheduledDirectSets).toBe(0);
+    expect(report.byMuscleGroup.Biceps.completedDirectSets).toBe(0);
+    expect(report.byMuscleGroup['Rear Delts'].scheduledDirectSets).toBe(0);
+  });
+
+  it('calculates Estimated 1RM (e1RM) using the Epley formula, tracks week-over-week Exercise strength/rep progression & e1RM delta, and returns Exercise historical performance across Mesocycles', () => {
+    // Concrete worked examples for Epley formula: load * (1 + reps / 30)
+    // 225 lbs x 8 reps -> 225 * (1 + 8/30) = 225 * 38 / 30 = 285 lbs
+    expect(calculateEstimated1RM(225, 8)).toBe(285);
+    // 215 lbs x 8 reps -> 215 * 38 / 30 = 272.33 lbs
+    expect(calculateEstimated1RM(215, 8)).toBe(272.33);
+    // 220 lbs x 8 reps -> 220 * 38 / 30 = 278.67 lbs
+    expect(calculateEstimated1RM(220, 8)).toBe(278.67);
+    // 130 lbs x 12 reps -> 130 * (1 + 12/30) = 130 * 1.4 = 182 lbs
+    expect(calculateEstimated1RM(130, 12)).toBe(182);
+    expect(calculateEstimated1RM(0, 10)).toBe(0);
+
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'Block #2',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'pr-s1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'pr-s2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 'pr-s3',
+              orderIndex: 1,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-08-05T08:00:00.000Z',
+    });
+
+    // Week 1 Squat: 215 lbs x 8 reps (e1RM = 272.33)
+    for (const sr of meso.microcycles[0].workouts[0].exerciseSlots[0].setRows) {
+      meso = logSetRow(
+        meso,
+        sr.id,
+        { loggedLoad: 215, loggedReps: 8, completed: true },
+        '2026-08-05T08:10:00.000Z'
+      );
+    }
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: meso.microcycles[0].workouts[0].id,
+      exerciseSlotId: meso.microcycles[0].workouts[0].exerciseSlots[0].id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      now: '2026-08-05T08:12:00.000Z',
+    });
+
+    // Week 2 Squat: 220 lbs x 8 reps (e1RM = 278.67)
+    for (const sr of meso.microcycles[1].workouts[0].exerciseSlots[0].setRows) {
+      meso = logSetRow(
+        meso,
+        sr.id,
+        { loggedLoad: 220, loggedReps: 8, completed: true },
+        '2026-08-12T08:10:00.000Z'
+      );
+    }
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: meso.microcycles[1].workouts[0].id,
+      exerciseSlotId: meso.microcycles[1].workouts[0].exerciseSlots[0].id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      now: '2026-08-12T08:12:00.000Z',
+    });
+
+    // Week 3 Squat: 225 lbs x 8 reps (e1RM = 285)
+    for (const sr of meso.microcycles[2].workouts[0].exerciseSlots[0].setRows) {
+      meso = logSetRow(
+        meso,
+        sr.id,
+        { loggedLoad: 225, loggedReps: 8, completed: true },
+        '2026-08-19T08:10:00.000Z'
+      );
+    }
+
+    const progression = calculateExerciseProgressionAnalytics(
+      meso,
+      SEEDED_EXERCISES
+    );
+    const squatProgression = progression.find(
+      (item) => item.exerciseId === squat.id
+    );
+    expect(squatProgression).toBeDefined();
+    expect(squatProgression?.exerciseName).toBe('High Bar Back Squat');
+    expect(squatProgression?.primaryMuscleGroup).toBe('Quads');
+    expect(squatProgression?.weeks.map((w) => ({
+      weekNumber: w.weekNumber,
+      workingLoad: w.workingLoad,
+      workingReps: w.workingReps,
+      targetRir: w.targetRir,
+      estimated1RM: w.estimated1RM,
+      completedSetCount: w.completedSetCount,
+    }))).toEqual([
+      {
+        weekNumber: 1,
+        workingLoad: 215,
+        workingReps: 8,
+        targetRir: 3,
+        estimated1RM: 272.33,
+        completedSetCount: 3,
+      },
+      {
+        weekNumber: 2,
+        workingLoad: 220,
+        workingReps: 8,
+        targetRir: 2,
+        estimated1RM: 278.67,
+        completedSetCount: 4,
+      },
+      {
+        weekNumber: 3,
+        workingLoad: 225,
+        workingReps: 8,
+        targetRir: 1,
+        estimated1RM: 285,
+        completedSetCount: 5,
+      },
+      {
+        weekNumber: 4,
+        workingLoad: null,
+        workingReps: null,
+        targetRir: 4,
+        estimated1RM: null,
+        completedSetCount: 0,
+      },
+    ]);
+    // e1RM delta from Week 1 (272.33) to Week 3 (285) = +12.67 lbs
+    expect(squatProgression?.e1RMDelta).toBe(12.67);
+    expect(squatProgression?.latestEstimated1RM).toBe(285);
+
+    const history = getExerciseHistoricalPerformance([meso], squat.id);
+    expect(history.exerciseId).toBe(squat.id);
+    expect(history.totalCompletedSets).toBe(12); // 3 + 4 + 5
+    expect(history.personalBest1RM).toBe(285);
+    expect(history.entries.length).toBe(3);
+    expect(history.entries[2]).toMatchObject({
+      mesocycleName: 'Block #2',
+      weekNumber: 3,
+      dayNumber: 1,
+      workingLoad: 225,
+      workingReps: 8,
+      estimated1RM: 285,
+      completedSets: 5,
+    });
+  });
+
+  it('aggregates Biofeedback trends (average Soreness, Pump, Workload, and Joint Pain) per Muscle Group and Exercise across Microcycles', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'Biofeedback Trends Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'bt-s1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'bt-s2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower B',
+          slots: [
+            {
+              id: 'bt-s3',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: hackSquat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+      ],
+      now: '2026-08-10T08:00:00.000Z',
+    });
+
+    // Week 1 Day 1: Quads Soreness = 2, Squat Biofeedback = { jointPain: 0, pump: 2, workload: 2 }
+    // Hamstrings Soreness = 3, Leg Curl Biofeedback = { jointPain: 1, pump: 3, workload: 3 }
+    meso = logPreExerciseSoreness(meso, {
+      workoutId: meso.microcycles[0].workouts[0].id,
+      muscleGroup: 'Quads',
+      soreness: 2,
+    });
+    meso = logPreExerciseSoreness(meso, {
+      workoutId: meso.microcycles[0].workouts[0].id,
+      muscleGroup: 'Hamstrings',
+      soreness: 3,
+    });
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: meso.microcycles[0].workouts[0].id,
+      exerciseSlotId: meso.microcycles[0].workouts[0].exerciseSlots[0].id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: meso.microcycles[0].workouts[0].id,
+      exerciseSlotId: meso.microcycles[0].workouts[0].exerciseSlots[1].id,
+      biofeedback: { jointPain: 1, pump: 3, workload: 3 },
+    });
+
+    // Week 1 Day 2: Quads Soreness = 4, Hack Squat Biofeedback = { jointPain: 2, pump: 3, workload: 4 }
+    meso = logPreExerciseSoreness(meso, {
+      workoutId: meso.microcycles[0].workouts[1].id,
+      muscleGroup: 'Quads',
+      soreness: 4,
+    });
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: meso.microcycles[0].workouts[1].id,
+      exerciseSlotId: meso.microcycles[0].workouts[1].exerciseSlots[0].id,
+      biofeedback: { jointPain: 2, pump: 3, workload: 4 },
+    });
+
+    const trends = calculateBiofeedbackTrends(meso, SEEDED_EXERCISES);
+
+    // Quads averages: Soreness = (2 + 4) / 2 = 3.0, Pump = (2 + 3) / 2 = 2.5, Workload = (2 + 4) / 2 = 3.0, JointPain = (0 + 2) / 2 = 1.0
+    expect(trends.byMuscleGroup.Quads).toMatchObject({
+      muscleGroup: 'Quads',
+      musclePriority: 'Emphasize',
+      sorenessSampleCount: 2,
+      exerciseSampleCount: 2,
+      averageSoreness: 3,
+      averagePump: 2.5,
+      averageWorkload: 3,
+      averageJointPain: 1,
+    });
+
+    // Hamstrings averages: Soreness = 3, Pump = 3, Workload = 3, JointPain = 1
+    expect(trends.byMuscleGroup.Hamstrings).toMatchObject({
+      muscleGroup: 'Hamstrings',
+      musclePriority: 'Grow',
+      sorenessSampleCount: 1,
+      exerciseSampleCount: 1,
+      averageSoreness: 3,
+      averagePump: 3,
+      averageWorkload: 3,
+      averageJointPain: 1,
+    });
+
+    // Unlogged muscle (e.g. Chest) has null averages and 0 samples
+    expect(trends.byMuscleGroup.Chest).toMatchObject({
+      muscleGroup: 'Chest',
+      sorenessSampleCount: 0,
+      exerciseSampleCount: 0,
+      averageSoreness: null,
+      averagePump: null,
+      averageWorkload: null,
+      averageJointPain: null,
+    });
+
+    // Per-Exercise biofeedback averages
+    const squatBio = trends.byExercise.find(
+      (e) => e.exerciseId === squat.id
+    );
+    expect(squatBio).toMatchObject({
+      exerciseId: squat.id,
+      exerciseName: 'High Bar Back Squat',
+      primaryMuscleGroup: 'Quads',
+      sampleCount: 1,
+      averageJointPain: 0,
+      averagePump: 2,
+      averageWorkload: 2,
+    });
+  });
+
+  it('rolls over or clones a Mesocycle into a new training block that carries forward learned working weights and reps from the most recent non-deload working sets into Week 1 Prescriptions while resetting Week 1 set volume to Volume Landmarks and ignoring Deload reductions', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize', // MEV = 8
+      Hamstrings: 'Grow', // MEV = 6
+      Calves: 'Maintain', // MV = 6
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+    const calfRaise = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Standing Calf Raise'
+    )!;
+
+    let block2 = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #2',
+      workoutsPerWeek: 2,
+      microcycleCount: 4, // W1..W3 accumulation, W4 Deload
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'ro-s1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'ro-s2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 6,
+              deloadSetCount: 3,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 'ro-s3',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: hackSquat.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'ro-s4',
+              orderIndex: 2,
+              muscleGroup: 'Calves',
+              exerciseId: calfRaise.id,
+              week1SetCount: 6,
+              deloadSetCount: 3,
+            },
+          ],
+        },
+      ],
+      now: '2026-08-01T08:00:00.000Z',
+    });
+
+    // Week 1 Squat: 215 x 8; Week 3 (final non-deload accumulation week) Squat: 225 x 8 across 6 ramped sets
+    // Week 3 Seated Leg Curl: 130 x 12
+    // Week 3 Hack Squat: 315 x 10
+    for (const sr of block2.microcycles[0].workouts[0].exerciseSlots[0].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 215,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+
+    // Add 2 autoregulated sets to Week 3 Squat (total 6 sets in Week 3) and log 225 x 8
+    const w3d1SquatSlotId = block2.microcycles[2].workouts[0].exerciseSlots[0].id;
+    block2 = addSetRowToSlot(block2, w3d1SquatSlotId);
+    block2 = addSetRowToSlot(block2, w3d1SquatSlotId);
+    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[0].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 225,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[1].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 130,
+        loggedReps: 12,
+        completed: true,
+      });
+    }
+    for (const sr of block2.microcycles[2].workouts[1].exerciseSlots[0].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 315,
+        loggedReps: 10,
+        completed: true,
+      });
+    }
+
+    // Week 4 (Deload!): lifter logs lighter deload sets (Squat 155 x 8, Leg Curl 90 x 12)
+    // Rollover MUST ignore Deload Week 4 and carry forward Week 3's 225 x 8 and 130 x 12!
+    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[0].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 155,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[1].setRows) {
+      block2 = logSetRow(block2, sr.id, {
+        loggedLoad: 90,
+        loggedReps: 12,
+        completed: true,
+      });
+    }
+
+    // Also verify uncompleted pre-filled SetRows in Week 3 Calves are NOT treated as completed working sets
+    const w3d2CalfRow1 = block2.microcycles[2].workouts[1].exerciseSlots[1].setRows[0];
+    block2 = updateSetRow(block2, w3d2CalfRow1.id, {
+      loggedLoad: 999,
+      loggedReps: 99,
+      completed: false,
+    });
+
+    const rolloverResult = rolloverMesocycle(block2, {
+      name: 'Upper / Lower Block #3',
+      now: '2026-09-01T08:00:00.000Z',
+    });
+
+    // Source mesocycle is marked Completed
+    expect(rolloverResult.completedSourceMesocycle.status).toBe('Completed');
+    expect(rolloverResult.completedSourceMesocycle.updatedAt).toBe(
+      '2026-09-01T08:00:00.000Z'
+    );
+
+    const block3 = rolloverResult.nextMesocycle;
+    expect(block3.name).toBe('Upper / Lower Block #3');
+    expect(block3.status).toBe('Active');
+    expect(block3.startMethod).toBe('ClonePreviousMesocycle');
+    expect(block3.sourceMesocycleId).toBe(block2.id);
+    expect(block3.workoutsPerWeek).toBe(2);
+    expect(block3.microcycleCount).toBe(4);
+
+    // Week 1 set counts in Block #3 reset to starting Volume Landmarks (Quads MEV = 8 split 4 + 4 across Day 1 Squat and Day 2 Hack Squat, NOT Week 3's ramped 6 sets on Squat!)
+    const b3W1D1SquatSlot = block3.microcycles[0].workouts[0].exerciseSlots[0];
+    const b3W1D1CurlSlot = block3.microcycles[0].workouts[0].exerciseSlots[1];
+    const b3W1D2HackSlot = block3.microcycles[0].workouts[1].exerciseSlots[0];
+    const b3W1D2CalfSlot = block3.microcycles[0].workouts[1].exerciseSlots[1];
+
+    expect(b3W1D1SquatSlot.exerciseId).toBe(squat.id);
+    expect(b3W1D1SquatSlot.setRows.length).toBe(4);
+    expect(b3W1D1SquatSlot.setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 225, // Carried forward from Week 3 non-deload (ignored Week 4 deload 155 lbs!)
+      targetReps: 8,
+    });
+
+    expect(b3W1D1CurlSlot.exerciseId).toBe(legCurl.id);
+    expect(b3W1D1CurlSlot.setRows.length).toBe(6);
+    expect(b3W1D1CurlSlot.setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 130, // Carried forward from Week 3 non-deload (ignored Week 4 deload 90 lbs!)
+      targetReps: 12,
+    });
+
+    expect(b3W1D2HackSlot.exerciseId).toBe(hackSquat.id);
+    expect(b3W1D2HackSlot.setRows.length).toBe(4);
+    expect(b3W1D2HackSlot.setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 315,
+      targetReps: 10,
+    });
+
+    // Calves had no completed working sets in Block #2 (only an uncompleted row), so it stays unseeded in Week 1 of Block #3
+    expect(b3W1D2CalfSlot.exerciseId).toBe(calfRaise.id);
+    expect(b3W1D2CalfSlot.setRows.length).toBe(6);
+    expect(b3W1D2CalfSlot.setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: null,
+      targetReps: null,
+    });
+
+    // Also verify cloneMesocycleWithRollover returns the new Mesocycle directly
+    const cloned = cloneMesocycleWithRollover(block2, {
+      name: 'Cloned Block #3',
+    });
+    expect(cloned.startMethod).toBe('ClonePreviousMesocycle');
+    expect(cloned.sourceMesocycleId).toBe(block2.id);
+    expect(
+      cloned.microcycles[0].workouts[0].exerciseSlots[0].setRows[0].prescription
+    ).toEqual({
+      targetRir: 3,
+      targetLoad: 225,
+      targetReps: 8,
+    });
+  });
+});
+
 
 
 

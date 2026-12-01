@@ -3,6 +3,9 @@ import {
   addSetRowToSlot,
   applySorenessSetReduction,
   autoFillExerciseSlots,
+  calculateBiofeedbackTrends,
+  calculateExerciseProgressionAnalytics,
+  calculateVolumeLandmarkAnalytics,
   CreateCustomExerciseInput,
   createMaterializedMesocycle,
   DEFAULT_VOLUME_LANDMARKS,
@@ -14,11 +17,13 @@ import {
   evaluateSorenessCoachingAlert,
   Exercise,
   ExerciseSwapScope,
+  extractClonedDraftScheduleFromMesocycle,
   extractSeededPrescriptionsFromMesocycles,
   filterExercises,
   finishWorkout,
   generateDraftWorkoutSchedule,
   getDefaultMusclePriorities,
+  getExerciseHistoricalPerformance,
   getMesocycleMatrixSummary,
   getPrebuiltSplitTemplate,
   getTodayWorkoutContext,
@@ -41,6 +46,7 @@ import {
   PUMP_RATING_LABELS,
   PumpRating,
   removeSetRowFromSlot,
+  rolloverMesocycle,
   SecondaryMuscleGroup,
   SetRowPatch,
   SORENESS_RATING_LABELS,
@@ -75,13 +81,16 @@ export const WORKOUT_TABS: readonly {
 export interface ExercisesScreenProps {
   readonly exerciseRepository: ExerciseRepository;
   readonly equipmentProfileRepository: EquipmentProfileRepository;
+  readonly mesocycleRepository?: MesocycleRepository;
 }
 
 export function ExercisesScreen({
   exerciseRepository,
   equipmentProfileRepository,
+  mesocycleRepository,
 }: ExercisesScreenProps): React.ReactElement {
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [mesocycles, setMesocycles] = useState<Mesocycle[]>([]);
   const [equipmentProfile, setEquipmentProfile] =
     useState<EquipmentProfile | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -112,8 +121,14 @@ export function ExercisesScreen({
   const [customFormError, setCustomFormError] = useState<string | null>(null);
 
   const loadCatalog = useCallback(async () => {
-    const profile = await equipmentProfileRepository.getActiveProfile();
+    const [profile, allMesos] = await Promise.all([
+      equipmentProfileRepository.getActiveProfile(),
+      mesocycleRepository
+        ? mesocycleRepository.findAll()
+        : Promise.resolve([]),
+    ]);
     setEquipmentProfile(profile);
+    setMesocycles(allMesos);
 
     const results = await exerciseRepository.query({
       searchQuery,
@@ -125,6 +140,7 @@ export function ExercisesScreen({
   }, [
     equipmentProfileRepository,
     exerciseRepository,
+    mesocycleRepository,
     searchQuery,
     selectedMuscleGroup,
     selectedEquipmentFilter,
@@ -290,59 +306,91 @@ export function ExercisesScreen({
       </section>
 
       {/* Exercise Detail View */}
-      {selectedExercise && (
-        <aside aria-label="Exercise Details" data-testid="exercise-detail-view">
-          <div>
-            <h2>{selectedExercise.name}</h2>
-            <button
-              type="button"
-              onClick={() => setSelectedExercise(null)}
-              aria-label="Close detail view"
-            >
-              Close
-            </button>
-          </div>
-          <dl>
-            <dt>Primary Muscle Group</dt>
-            <dd>{selectedExercise.primaryMuscleGroup}</dd>
-            <dt>Secondary Muscle Groups</dt>
-            <dd>
-              {selectedExercise.secondaryMuscleGroups.length > 0
-                ? selectedExercise.secondaryMuscleGroups.join(', ')
-                : 'None (Isolation)'}
-            </dd>
-            <dt>Equipment Type</dt>
-            <dd>{selectedExercise.equipmentType}</dd>
-            <dt>Minimum Load Increment</dt>
-            <dd>{selectedExercise.minLoadIncrement} lbs</dd>
-            <dt>Volume Landmarks ({selectedExercise.primaryMuscleGroup})</dt>
-            <dd>
-              MV:{' '}
-              {
-                DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
-                  .mv
-              }{' '}
-              • MEV:{' '}
-              {
-                DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
-                  .mev
-              }{' '}
-              • MAV:{' '}
-              {
-                DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
-                  .mav
-              }{' '}
-              • MRV:{' '}
-              {
-                DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
-                  .mrv
-              }
-            </dd>
-            <dt>Historical Performance</dt>
-            <dd>No prior logged working sets yet.</dd>
-          </dl>
-        </aside>
-      )}
+      {selectedExercise && (() => {
+        const historicalPerformance = getExerciseHistoricalPerformance(
+          mesocycles,
+          selectedExercise.id
+        );
+        return (
+          <aside aria-label="Exercise Details" data-testid="exercise-detail-view">
+            <div>
+              <h2>{selectedExercise.name}</h2>
+              <button
+                type="button"
+                onClick={() => setSelectedExercise(null)}
+                aria-label="Close detail view"
+              >
+                Close
+              </button>
+            </div>
+            <dl>
+              <dt>Primary Muscle Group</dt>
+              <dd>{selectedExercise.primaryMuscleGroup}</dd>
+              <dt>Secondary Muscle Groups</dt>
+              <dd>
+                {selectedExercise.secondaryMuscleGroups.length > 0
+                  ? selectedExercise.secondaryMuscleGroups.join(', ')
+                  : 'None (Isolation)'}
+              </dd>
+              <dt>Equipment Type</dt>
+              <dd>{selectedExercise.equipmentType}</dd>
+              <dt>Minimum Load Increment</dt>
+              <dd>{selectedExercise.minLoadIncrement} lbs</dd>
+              <dt>Volume Landmarks ({selectedExercise.primaryMuscleGroup})</dt>
+              <dd>
+                MV:{' '}
+                {
+                  DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
+                    .mv
+                }{' '}
+                • MEV:{' '}
+                {
+                  DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
+                    .mev
+                }{' '}
+                • MAV:{' '}
+                {
+                  DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
+                    .mav
+                }{' '}
+                • MRV:{' '}
+                {
+                  DEFAULT_VOLUME_LANDMARKS[selectedExercise.primaryMuscleGroup]
+                    .mrv
+                }
+              </dd>
+              <dt>Historical Performance</dt>
+              <dd data-testid="exercise-detail-history">
+                {historicalPerformance.entries.length === 0 ? (
+                  <span>No prior logged working sets yet.</span>
+                ) : (
+                  <div>
+                    <div>
+                      <strong>
+                        Best e1RM: {historicalPerformance.personalBest1RM} lbs
+                      </strong>{' '}
+                      • {historicalPerformance.totalCompletedSets} completed
+                      sets
+                    </div>
+                    <ul>
+                      {historicalPerformance.entries.map((entry, idx) => (
+                        <li
+                          key={`${entry.mesocycleId}-w${entry.weekNumber}-d${entry.dayNumber}-${idx}`}
+                        >
+                          {entry.mesocycleName} • W{entry.weekNumber} D
+                          {entry.dayNumber}: {entry.workingLoad} ×{' '}
+                          {entry.workingReps} ({entry.completedSets} sets • e1RM{' '}
+                          {entry.estimated1RM} lbs)
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </dd>
+            </dl>
+          </aside>
+        );
+      })()}
 
       {/* Custom Exercise Creation Modal */}
       {isCustomModalOpen && (
@@ -489,6 +537,7 @@ export function MesocyclesScreen({
   const [activeMesocycle, setActiveMesocycle] = useState<Mesocycle | null>(
     null
   );
+  const [allMesocycles, setAllMesocycles] = useState<Mesocycle[]>([]);
   const [isBuilderOpen, setIsBuilderOpen] = useState<boolean>(true);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
 
@@ -503,6 +552,9 @@ export function MesocyclesScreen({
     useState<MesocycleStartMethod>('PrebuiltTemplate');
   const [templateId, setTemplateId] =
     useState<PrebuiltTemplateId>('UpperLower');
+  const [sourceMesocycleId, setSourceMesocycleId] = useState<string | null>(
+    null
+  );
   const [workoutsPerWeek, setWorkoutsPerWeek] = useState<number>(4);
   const [microcycleCount, setMicrocycleCount] = useState<number>(5);
   const [loadUnit, setLoadUnit] = useState<LoadUnit>('lbs');
@@ -517,18 +569,25 @@ export function MesocyclesScreen({
   const [builderError, setBuilderError] = useState<string | null>(null);
 
   const loadInitialData = useCallback(async () => {
-    const [catalog, profile, existingActive] = await Promise.all([
+    const [catalog, profile, existingActive, allSaved] = await Promise.all([
       exerciseRepository.listAll(),
       equipmentProfileRepository.getActiveProfile(),
       mesocycleRepository
         ? mesocycleRepository.findActive()
         : Promise.resolve(null),
+      mesocycleRepository
+        ? mesocycleRepository.findAll()
+        : Promise.resolve([]),
     ]);
     setExercises(catalog);
     setEquipmentProfile(profile);
+    setAllMesocycles(allSaved);
     if (existingActive) {
       setActiveMesocycle(existingActive);
+      setSourceMesocycleId(existingActive.id);
       setIsBuilderOpen(false);
+    } else if (allSaved.length > 0) {
+      setSourceMesocycleId(allSaved[0].id);
     }
   }, [equipmentProfileRepository, exerciseRepository, mesocycleRepository]);
 
@@ -569,12 +628,22 @@ export function MesocyclesScreen({
       return;
     }
     setBuilderError(null);
-    const generated = generateDraftWorkoutSchedule({
-      workoutsPerWeek,
-      startMethod,
-      templateId: startMethod === 'PrebuiltTemplate' ? templateId : null,
-      musclePriorities,
-    });
+
+    const sourceMeso =
+      startMethod === 'ClonePreviousMesocycle'
+        ? allMesocycles.find((m) => m.id === sourceMesocycleId) ??
+          activeMesocycle
+        : null;
+
+    const generated =
+      sourceMeso && sourceMeso.workoutsPerWeek === workoutsPerWeek
+        ? extractClonedDraftScheduleFromMesocycle(sourceMeso, musclePriorities)
+        : generateDraftWorkoutSchedule({
+            workoutsPerWeek,
+            startMethod,
+            templateId: startMethod === 'PrebuiltTemplate' ? templateId : null,
+            musclePriorities,
+          });
     setDraftWorkouts(generated);
     setWizardStep(3);
   };
@@ -617,6 +686,36 @@ export function MesocyclesScreen({
       const seededPrescriptionsByExerciseId =
         extractSeededPrescriptionsFromMesocycles(priorMesocycles);
 
+      const sourceMeso =
+        startMethod === 'ClonePreviousMesocycle'
+          ? allMesocycles.find((m) => m.id === sourceMesocycleId) ??
+            activeMesocycle
+          : null;
+
+      if (
+        startMethod === 'ClonePreviousMesocycle' &&
+        sourceMeso &&
+        mesocycleRepository
+      ) {
+        const rolledOver = await mesocycleRepository.rolloverMesocycle(
+          sourceMeso.id,
+          {
+            name: mesoName,
+            workoutsPerWeek,
+            microcycleCount,
+            loadUnit,
+            musclePriorities,
+            draftWorkouts,
+            exercises,
+            equipmentProfile: equipmentProfile ?? undefined,
+          }
+        );
+        setActiveMesocycle(rolledOver);
+        setAllMesocycles(await mesocycleRepository.findAll());
+        setIsBuilderOpen(false);
+        return;
+      }
+
       const materialized = createMaterializedMesocycle({
         name: mesoName,
         workoutsPerWeek,
@@ -624,6 +723,8 @@ export function MesocyclesScreen({
         loadUnit,
         startMethod,
         templateId: startMethod === 'PrebuiltTemplate' ? templateId : null,
+        sourceMesocycleId:
+          startMethod === 'ClonePreviousMesocycle' ? sourceMeso?.id ?? null : null,
         musclePriorities,
         draftWorkouts,
         exercises,
@@ -636,6 +737,7 @@ export function MesocyclesScreen({
         : materialized;
 
       setActiveMesocycle(saved);
+      setAllMesocycles((prev) => [saved, ...prev.filter((m) => m.id !== saved.id)]);
       setIsBuilderOpen(false);
     } catch (err) {
       setBuilderError(
@@ -794,8 +896,62 @@ export function MesocyclesScreen({
               >
                 Custom Priorities
               </button>
+              <button
+                type="button"
+                data-testid="start-method-clone-previous"
+                aria-pressed={startMethod === 'ClonePreviousMesocycle'}
+                onClick={() => {
+                  setStartMethod('ClonePreviousMesocycle');
+                  const source =
+                    allMesocycles.find((m) => m.id === sourceMesocycleId) ??
+                    activeMesocycle ??
+                    allMesocycles[0] ??
+                    null;
+                  if (source) {
+                    setSourceMesocycleId(source.id);
+                    setWorkoutsPerWeek(source.workoutsPerWeek);
+                    setMicrocycleCount(source.microcycleCount);
+                    setLoadUnit(source.loadUnit);
+                    setMusclePriorities({ ...source.musclePriorities });
+                    setMesoName(`${source.name} (Rollover)`);
+                  }
+                }}
+              >
+                Clone Previous Mesocycle
+              </button>
             </div>
           </div>
+
+          {startMethod === 'ClonePreviousMesocycle' &&
+            allMesocycles.length > 0 && (
+              <div>
+                <label>
+                  Source Mesocycle to Clone
+                  <select
+                    aria-label="Source Mesocycle to Clone"
+                    value={sourceMesocycleId ?? allMesocycles[0]?.id ?? ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSourceMesocycleId(nextId);
+                      const chosen = allMesocycles.find((m) => m.id === nextId);
+                      if (chosen) {
+                        setWorkoutsPerWeek(chosen.workoutsPerWeek);
+                        setMicrocycleCount(chosen.microcycleCount);
+                        setLoadUnit(chosen.loadUnit);
+                        setMusclePriorities({ ...chosen.musclePriorities });
+                        setMesoName(`${chosen.name} (Rollover)`);
+                      }
+                    }}
+                  >
+                    {allMesocycles.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.status})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
 
           {startMethod === 'PrebuiltTemplate' && (
             <div>
@@ -1999,6 +2155,291 @@ export function TodayScreen({
   );
 }
 
+export interface ProgressScreenProps {
+  readonly exerciseRepository: ExerciseRepository;
+  readonly mesocycleRepository?: MesocycleRepository;
+  readonly onOpenMesocycles?: () => void;
+}
+
+export function ProgressScreen({
+  exerciseRepository,
+  mesocycleRepository,
+  onOpenMesocycles,
+}: ProgressScreenProps): React.ReactElement {
+  const [activeMesocycle, setActiveMesocycle] = useState<Mesocycle | null>(
+    null
+  );
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [selectedWeekNumber, setSelectedWeekNumber] = useState<number | null>(
+    null
+  );
+  const [rolloverBanner, setRolloverBanner] = useState<string | null>(null);
+
+  const loadProgressData = useCallback(async () => {
+    const [catalog, active, allMesos] = await Promise.all([
+      exerciseRepository.listAll(),
+      mesocycleRepository
+        ? mesocycleRepository.findActive()
+        : Promise.resolve(null),
+      mesocycleRepository
+        ? mesocycleRepository.findAll()
+        : Promise.resolve([]),
+    ]);
+    setExercises(catalog);
+    const current = active ?? allMesos[0] ?? null;
+    setActiveMesocycle(current);
+  }, [exerciseRepository, mesocycleRepository]);
+
+  useEffect(() => {
+    void loadProgressData();
+  }, [loadProgressData]);
+
+  if (!activeMesocycle) {
+    return (
+      <section data-testid="progress-screen">
+        <header>
+          <div>
+            <h1>Volume &amp; Progression</h1>
+            <p>Weekly direct sets vs. MV / MEV / MAV / MRV reference zones.</p>
+          </div>
+        </header>
+        <p>No Mesocycle data available yet.</p>
+        {onOpenMesocycles && (
+          <button type="button" onClick={onOpenMesocycles}>
+            Build a Mesocycle
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  const volumeReport = calculateVolumeLandmarkAnalytics(
+    activeMesocycle,
+    selectedWeekNumber ?? undefined,
+    exercises
+  );
+  const exerciseProgressions = calculateExerciseProgressionAnalytics(
+    activeMesocycle,
+    exercises
+  );
+  const biofeedbackTrends = calculateBiofeedbackTrends(
+    activeMesocycle,
+    exercises
+  );
+
+  const orderedMicrocycles = [...activeMesocycle.microcycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => a.weekNumber - b.weekNumber);
+
+  const handleRolloverIntoNextMesocycle = async () => {
+    if (mesocycleRepository) {
+      const nextMesocycle = await mesocycleRepository.rolloverMesocycle(
+        activeMesocycle.id
+      );
+      setActiveMesocycle(nextMesocycle);
+      setSelectedWeekNumber(1);
+      setRolloverBanner(
+        `Rolled over into ${nextMesocycle.name} with Week 1 Prescriptions seeded from your latest non-deload working weights.`
+      );
+    } else {
+      const result = rolloverMesocycle(activeMesocycle, { exercises });
+      setActiveMesocycle(result.nextMesocycle);
+      setSelectedWeekNumber(1);
+      setRolloverBanner(
+        `Rolled over into ${result.nextMesocycle.name} with Week 1 Prescriptions seeded from your latest non-deload working weights.`
+      );
+    }
+  };
+
+  return (
+    <section data-testid="progress-screen">
+      <header>
+        <div>
+          <h1>Volume &amp; Progression</h1>
+          <p>
+            {activeMesocycle.name} • Weekly Sets vs. MV / MEV / MAV / MRV
+          </p>
+        </div>
+        <span data-testid="progress-week-badge">
+          Week {volumeReport.weekNumber}
+          {volumeReport.isDeload
+            ? ` • Deload (${volumeReport.targetRir} RIR)`
+            : ` • ${volumeReport.targetRir} RIR`}
+        </span>
+      </header>
+
+      {rolloverBanner && (
+        <div role="status" data-testid="rollover-success-banner">
+          {rolloverBanner}
+        </div>
+      )}
+
+      {/* Microcycle Week Selector */}
+      <nav
+        aria-label="Microcycle Week Selector"
+        data-testid="progress-week-selector"
+      >
+        {orderedMicrocycles.map((micro) => (
+          <button
+            key={micro.id}
+            type="button"
+            data-testid={`progress-select-week-${micro.weekNumber}`}
+            aria-pressed={volumeReport.weekNumber === micro.weekNumber}
+            onClick={() => setSelectedWeekNumber(micro.weekNumber)}
+          >
+            W{micro.weekNumber} ({micro.isDeload ? 'Deload' : `${micro.targetRir} RIR`})
+          </button>
+        ))}
+      </nav>
+
+      {/* Weekly Direct Sets vs. Volume Landmarks Card */}
+      <section
+        aria-label="Weekly Direct Sets vs. Volume Landmarks"
+        data-testid="volume-landmarks-card"
+      >
+        <div>
+          <h2>Weekly Direct Sets vs. Landmarks</h2>
+          <span>Sets / Wk (1:1 Primary Muscle Group Direct Sets Only)</span>
+        </div>
+
+        <ul>
+          {volumeReport.items.map((item) => (
+            <li
+              key={item.muscleGroup}
+              data-testid={`landmark-row-${item.muscleGroup}`}
+            >
+              <div>
+                <span>
+                  <strong>{item.muscleGroup}</strong> ({item.musclePriority})
+                </span>
+                <span>
+                  {item.completedDirectSets} completed /{' '}
+                  {item.scheduledDirectSets} scheduled • MRV:{' '}
+                  {item.landmarks.mrv} ({item.scheduledVolumeZone})
+                </span>
+              </div>
+              <div>
+                <span>MV:{item.landmarks.mv}</span> •{' '}
+                <span>MEV:{item.landmarks.mev}</span> •{' '}
+                <span>MAV:{item.landmarks.mav}</span> •{' '}
+                <span>MRV:{item.landmarks.mrv}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Exercise Strength & Rep Progression Card */}
+      <section
+        aria-label="Exercise Strength & Rep Progression"
+        data-testid="exercise-progression-card"
+      >
+        <h2>Exercise Strength &amp; Rep Progression</h2>
+        <ul>
+          {exerciseProgressions.map((item) => (
+            <li
+              key={item.exerciseId}
+              data-testid={`progression-card-${item.exerciseId}`}
+            >
+              <div>
+                <div>
+                  <h3>{item.exerciseName}</h3>
+                  <p>
+                    {item.primaryMuscleGroup} • Estimated 1RM &amp; Working Set
+                    Progression
+                  </p>
+                </div>
+                <span data-testid={`e1rm-delta-${item.exerciseId}`}>
+                  {item.e1RMDelta !== null
+                    ? `${item.e1RMDelta >= 0 ? '+' : ''}${item.e1RMDelta} ${activeMesocycle.loadUnit} e1RM`
+                    : 'No completed sets yet'}
+                </span>
+              </div>
+
+              <div>
+                {item.weeks.map((week) => (
+                  <div
+                    key={week.weekNumber}
+                    data-testid={`progression-${item.exerciseId}-week-${week.weekNumber}`}
+                  >
+                    <div>WEEK {week.weekNumber}</div>
+                    <div>
+                      {week.workingLoad !== null && week.workingReps !== null
+                        ? `${week.workingLoad}×${week.workingReps}`
+                        : week.prescribedLoad !== null &&
+                          week.prescribedReps !== null
+                        ? `${week.prescribedLoad}×${week.prescribedReps} (Target)`
+                        : '—'}
+                    </div>
+                    <div>
+                      {week.isDeload
+                        ? `Deload (${week.targetRir} RIR)`
+                        : `${week.targetRir} RIR`}
+                    </div>
+                    {week.estimated1RM !== null && (
+                      <div>
+                        e1RM: {week.estimated1RM} {activeMesocycle.loadUnit}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Biofeedback Summary Card */}
+      <section
+        aria-label="Biofeedback Summary"
+        data-testid="biofeedback-summary-card"
+      >
+        <h2>Biofeedback Summary</h2>
+        <p>
+          Average Soreness (1–4), Pump (1–3), Workload (1–4), and Joint Pain
+          (0–2) per Muscle Group across the Mesocycle.
+        </p>
+        <ul>
+          {biofeedbackTrends.items.map((item) => (
+            <li
+              key={item.muscleGroup}
+              data-testid={`biofeedback-trend-${item.muscleGroup}`}
+            >
+              <strong>{item.muscleGroup}</strong> ({item.musclePriority}):{' '}
+              <span>
+                Soreness: {item.averageSoreness ?? '—'} • Pump:{' '}
+                {item.averagePump ?? '—'} • Workload:{' '}
+                {item.averageWorkload ?? '—'} • Joint Pain:{' '}
+                {item.averageJointPain ?? '—'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Mesocycle Rollover Action Card */}
+      <section
+        aria-label="Mesocycle Rollover Carryover"
+        data-testid="mesocycle-rollover-card"
+      >
+        <h2>Mesocycle Rollover Carryover Ready</h2>
+        <p>
+          Starting the next training block will automatically carry forward your
+          most recent non-deload working weights and reps into Week 1
+          Prescriptions adjusted back to 3 RIR.
+        </p>
+        <button
+          type="button"
+          data-testid="rollover-mesocycle-btn"
+          onClick={() => void handleRolloverIntoNextMesocycle()}
+        >
+          Roll Over into Next Mesocycle
+        </button>
+      </section>
+    </section>
+  );
+}
+
 export interface WorkoutAppShellProps {
   readonly exerciseRepository: ExerciseRepository;
   readonly equipmentProfileRepository: EquipmentProfileRepository;
@@ -2036,13 +2477,15 @@ export function WorkoutAppShell({
           <ExercisesScreen
             exerciseRepository={exerciseRepository}
             equipmentProfileRepository={equipmentProfileRepository}
+            mesocycleRepository={mesocycleRepository}
           />
         )}
         {activeTab === 'Progress' && (
-          <section data-testid="progress-screen">
-            <h1>Volume Landmarks &amp; Analytics</h1>
-            <p>Weekly direct sets vs. MV / MEV / MAV / MRV reference zones.</p>
-          </section>
+          <ProgressScreen
+            exerciseRepository={exerciseRepository}
+            mesocycleRepository={mesocycleRepository}
+            onOpenMesocycles={() => setActiveTab('Mesocycles')}
+          />
         )}
       </main>
 

@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
+  calculateBiofeedbackTrends,
+  calculateExerciseProgressionAnalytics,
+  calculateVolumeLandmarkAnalytics,
   calculateWeeklyDirectSets,
   createMaterializedMesocycle,
   DEFAULT_VOLUME_LANDMARKS,
   getDefaultMusclePriorities,
+  getExerciseHistoricalPerformance,
   getMesocycleMatrixSummary,
   SEEDED_EXERCISES,
 } from '@monorepo/workout-domain';
@@ -713,6 +717,244 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
       targetLoad: 155,
       targetReps: 15,
     });
+  });
+
+  it('aggregates direct-set Volume Landmarks (1:1 PrimaryMuscleGroup, 0 SecondaryMuscleGroup), e1RM progression, Biofeedback trends, and rolls over a Mesocycle in SQLite carrying forward most recent non-deload working weights into Week 1 Prescriptions while ignoring Deload reductions', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const mesoRepo1 = new SqliteMesocycleRepository(db);
+
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize', // MEV = 8, MAV = 12, MRV = 16
+      Hamstrings: 'Grow', // MEV = 6, MAV = 10, MRV = 14
+      Calves: 'Maintain', // MV = 6
+    });
+
+    // High Bar Back Squat: Primary = Quads, Secondary = ['Glutes']
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    // Hack Squat: Primary = Quads, Secondary = ['Glutes']
+    const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
+    // Seated Leg Curl: Primary = Hamstrings
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    const block2 = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #2',
+      workoutsPerWeek: 2,
+      microcycleCount: 4, // W1 (3 RIR), W2 (2 RIR), W3 (1 RIR), W4 (4 RIR Deload)
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 's5-sql-1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+            {
+              id: 's5-sql-2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 6,
+              deloadSetCount: 3,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 's5-sql-3',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: hackSquat.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+      ],
+      now: '2026-09-01T08:00:00.000Z',
+    });
+
+    await mesoRepo1.save(block2);
+
+    // Log Week 1 Squat: 215 x 8, Soreness = 2, Biofeedback = { jointPain: 0, pump: 2, workload: 2 }
+    const w1d1 = block2.microcycles[0].workouts[0];
+    await mesoRepo1.savePreExerciseSoreness(block2.id, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Quads',
+      soreness: 2,
+    });
+    for (const sr of w1d1.exerciseSlots[0].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 215,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    await mesoRepo1.savePostExerciseBiofeedback(block2.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: w1d1.exerciseSlots[0].id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+
+    // Log Week 3 (final non-deload week) Squat: 225 x 8, Leg Curl: 130 x 12, Hack Squat: 315 x 10
+    const w3d1 = block2.microcycles[2].workouts[0];
+    const w3d2 = block2.microcycles[2].workouts[1];
+    await mesoRepo1.savePreExerciseSoreness(block2.id, {
+      workoutId: w3d1.id,
+      muscleGroup: 'Quads',
+      soreness: 3,
+    });
+    for (const sr of w3d1.exerciseSlots[0].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 225,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    await mesoRepo1.savePostExerciseBiofeedback(block2.id, {
+      workoutId: w3d1.id,
+      exerciseSlotId: w3d1.exerciseSlots[0].id,
+      biofeedback: { jointPain: 0, pump: 3, workload: 3 },
+    });
+
+    for (const sr of w3d1.exerciseSlots[1].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 130,
+        loggedReps: 12,
+        completed: true,
+      });
+    }
+    for (const sr of w3d2.exerciseSlots[0].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 315,
+        loggedReps: 10,
+        completed: true,
+      });
+    }
+
+    // Log Week 4 (Deload week!) with lighter deload weights (Squat 155 x 8, Leg Curl 90 x 12)
+    const w4d1 = block2.microcycles[3].workouts[0];
+    for (const sr of w4d1.exerciseSlots[0].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 155,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    for (const sr of w4d1.exerciseSlots[1].setRows) {
+      await mesoRepo1.saveSetRow(block2.id, sr.id, {
+        loggedLoad: 90,
+        loggedReps: 12,
+        completed: true,
+      });
+    }
+
+    // Reload from SQLite and verify Volume Landmarks, e1RM progression, and Biofeedback trends
+    const mesoRepo2 = new SqliteMesocycleRepository(db);
+    const persistedBlock2 = (await mesoRepo2.findById(block2.id))!;
+
+    const w3VolumeReport = calculateVolumeLandmarkAnalytics(
+      persistedBlock2,
+      3,
+      SEEDED_EXERCISES
+    );
+    // Quads: 4 Squat + 4 Hack Squat = 8 direct sets (MEV_to_MAV), Glutes (secondary on Squat & Hack Squat) = 0 sets!
+    expect(w3VolumeReport.byMuscleGroup.Quads.completedDirectSets).toBe(8);
+    expect(w3VolumeReport.byMuscleGroup.Quads.completedVolumeZone).toBe(
+      'MEV_to_MAV'
+    );
+    expect(w3VolumeReport.byMuscleGroup.Glutes.completedDirectSets).toBe(0);
+    expect(w3VolumeReport.byMuscleGroup.Glutes.scheduledDirectSets).toBe(0);
+
+    const progression = calculateExerciseProgressionAnalytics(
+      persistedBlock2,
+      SEEDED_EXERCISES
+    );
+    const squatProg = progression.find((p) => p.exerciseId === squat.id)!;
+    expect(squatProg.weeks[0].estimated1RM).toBe(272.33); // 215 x 8
+    expect(squatProg.weeks[2].estimated1RM).toBe(285); // 225 x 8
+
+    const biofeedbackTrends = calculateBiofeedbackTrends(
+      persistedBlock2,
+      SEEDED_EXERCISES
+    );
+    expect(biofeedbackTrends.byMuscleGroup.Quads).toMatchObject({
+      averageSoreness: 2.5,
+      averagePump: 2.5,
+      averageWorkload: 2.5,
+      averageJointPain: 0,
+    });
+
+    // Now roll over Block #2 into Block #3 in SQLite!
+    const block3 = await mesoRepo2.rolloverMesocycle(block2.id, {
+      name: 'Upper / Lower Block #3',
+      now: '2026-10-01T08:00:00.000Z',
+    });
+
+    expect(block3.name).toBe('Upper / Lower Block #3');
+    expect(block3.status).toBe('Active');
+    expect(block3.startMethod).toBe('ClonePreviousMesocycle');
+    expect(block3.sourceMesocycleId).toBe(block2.id);
+
+    // Verify with a fresh SQLite repository instance that Block #2 is now Completed and Block #3 is the Active mesocycle
+    const mesoRepo3 = new SqliteMesocycleRepository(db);
+    const reloadedBlock2 = await mesoRepo3.findById(block2.id);
+    expect(reloadedBlock2?.status).toBe('Completed');
+
+    const activeMeso = await mesoRepo3.findActive();
+    expect(activeMeso?.id).toBe(block3.id);
+
+    // Verify Block #3 Week 1 SetRow Prescriptions carried forward Week 3 non-deload weights (225x8, 130x12, 315x10) and ignored Week 4 Deload (155x8, 90x12)!
+    const b3W1D1Slots = activeMeso!.microcycles[0].workouts[0].exerciseSlots;
+    const b3W1D2Slots = activeMeso!.microcycles[0].workouts[1].exerciseSlots;
+
+    expect(b3W1D1Slots[0].exerciseId).toBe(squat.id);
+    expect(b3W1D1Slots[0].setRows.length).toBe(4);
+    expect(b3W1D1Slots[0].setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 225,
+      targetReps: 8,
+    });
+
+    expect(b3W1D1Slots[1].exerciseId).toBe(legCurl.id);
+    expect(b3W1D1Slots[1].setRows.length).toBe(6);
+    expect(b3W1D1Slots[1].setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 130,
+      targetReps: 12,
+    });
+
+    expect(b3W1D2Slots[0].exerciseId).toBe(hackSquat.id);
+    expect(b3W1D2Slots[0].setRows.length).toBe(4);
+    expect(b3W1D2Slots[0].setRows[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 315,
+      targetReps: 10,
+    });
+
+    // Also verify getExerciseHistoricalPerformance across persisted mesocycles from SQLite
+    const allPersistedMesos = await mesoRepo3.findAll();
+    const squatHistory = getExerciseHistoricalPerformance(
+      allPersistedMesos,
+      squat.id
+    );
+    expect(squatHistory.personalBest1RM).toBe(285);
+    expect(squatHistory.entries.length).toBe(3); // W1, W3, W4 in Block #2
   });
 });
 

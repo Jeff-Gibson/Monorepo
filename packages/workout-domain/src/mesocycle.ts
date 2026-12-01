@@ -1335,6 +1335,7 @@ export function extractSeededPrescriptionsFromMesocycles(
             .filter(
               (sr) =>
                 sr.deletedAt === null &&
+                sr.completed &&
                 sr.loggedLoad !== null &&
                 sr.loggedReps !== null
             )
@@ -2708,3 +2709,801 @@ export function submitPostExerciseBiofeedback(
 }
 
 export const applyExerciseSlotAutoregulation = submitPostExerciseBiofeedback;
+
+export type VolumeLandmarkZone =
+  | 'BelowMV'
+  | 'MV_to_MEV'
+  | 'MEV_to_MAV'
+  | 'MAV_to_MRV'
+  | 'AboveMRV';
+
+export interface MuscleGroupVolumeLandmarkAnalyticsItem {
+  readonly muscleGroup: MuscleGroup;
+  readonly musclePriority: MusclePriority;
+  readonly landmarks: VolumeLandmarks;
+  readonly scheduledDirectSets: number;
+  readonly completedDirectSets: number;
+  readonly scheduledVolumeZone: VolumeLandmarkZone;
+  readonly completedVolumeZone: VolumeLandmarkZone;
+}
+
+export interface MicrocycleVolumeLandmarksReport {
+  readonly mesocycleId: string;
+  readonly weekNumber: number;
+  readonly targetRir: number;
+  readonly isDeload: boolean;
+  readonly items: readonly MuscleGroupVolumeLandmarkAnalyticsItem[];
+  readonly byMuscleGroup: Readonly<
+    Record<MuscleGroup, MuscleGroupVolumeLandmarkAnalyticsItem>
+  >;
+}
+
+export function classifyVolumeLandmarkZone(
+  directSets: number,
+  landmarks: VolumeLandmarks
+): VolumeLandmarkZone {
+  if (directSets > landmarks.mrv) {
+    return 'AboveMRV';
+  }
+  if (directSets >= landmarks.mav) {
+    return 'MAV_to_MRV';
+  }
+  if (directSets >= landmarks.mev) {
+    return 'MEV_to_MAV';
+  }
+  if (directSets >= landmarks.mv) {
+    return 'MV_to_MEV';
+  }
+  return 'BelowMV';
+}
+
+export function calculateVolumeLandmarkAnalytics(
+  mesocycle: Mesocycle,
+  weekNumber?: number,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES,
+  landmarksMap: Readonly<
+    Record<MuscleGroup, VolumeLandmarks>
+  > = DEFAULT_VOLUME_LANDMARKS
+): MicrocycleVolumeLandmarksReport {
+  const orderedMicrocycles = [...mesocycle.microcycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => a.weekNumber - b.weekNumber);
+
+  const activeMatch = findActiveOrNextWorkout(mesocycle);
+  const resolvedWeekNumber =
+    weekNumber ??
+    activeMatch?.microcycle.weekNumber ??
+    orderedMicrocycles[orderedMicrocycles.length - 1]?.weekNumber ??
+    1;
+
+  const targetMicro =
+    orderedMicrocycles.find((m) => m.weekNumber === resolvedWeekNumber) ??
+    orderedMicrocycles[0];
+
+  const exerciseById = new Map<string, Exercise>();
+  for (const ex of exercises) {
+    exerciseById.set(ex.id, ex);
+  }
+
+  const scheduledCounts = {} as Record<MuscleGroup, number>;
+  const completedCounts = {} as Record<MuscleGroup, number>;
+  for (const muscle of MUSCLE_GROUPS) {
+    scheduledCounts[muscle] = 0;
+    completedCounts[muscle] = 0;
+  }
+
+  if (targetMicro) {
+    for (const workout of targetMicro.workouts) {
+      if (workout.deletedAt !== null) {
+        continue;
+      }
+      for (const slot of workout.exerciseSlots) {
+        if (slot.deletedAt !== null) {
+          continue;
+        }
+        const activeRows = slot.setRows.filter((sr) => sr.deletedAt === null);
+        const completedRows = activeRows.filter((sr) => sr.completed);
+
+        // Strictly 1:1 direct-set accounting on PrimaryMuscleGroup only (0 for SecondaryMuscleGroups)
+        const exercise = exerciseById.get(slot.exerciseId);
+        const primaryMuscle = exercise?.primaryMuscleGroup ?? slot.muscleGroup;
+
+        scheduledCounts[primaryMuscle] += activeRows.length;
+        completedCounts[primaryMuscle] += completedRows.length;
+      }
+    }
+  }
+
+  const items: MuscleGroupVolumeLandmarkAnalyticsItem[] = [];
+  const byMuscleGroup = {} as Record<
+    MuscleGroup,
+    MuscleGroupVolumeLandmarkAnalyticsItem
+  >;
+
+  for (const muscle of MUSCLE_GROUPS) {
+    const priority = mesocycle.musclePriorities[muscle] ?? 'Maintain';
+    const landmarks = landmarksMap[muscle];
+    const scheduledDirectSets = scheduledCounts[muscle];
+    const completedDirectSets = completedCounts[muscle];
+
+    const item: MuscleGroupVolumeLandmarkAnalyticsItem = {
+      muscleGroup: muscle,
+      musclePriority: priority,
+      landmarks,
+      scheduledDirectSets,
+      completedDirectSets,
+      scheduledVolumeZone: classifyVolumeLandmarkZone(
+        scheduledDirectSets,
+        landmarks
+      ),
+      completedVolumeZone: classifyVolumeLandmarkZone(
+        completedDirectSets,
+        landmarks
+      ),
+    };
+
+    items.push(item);
+    byMuscleGroup[muscle] = item;
+  }
+
+  return {
+    mesocycleId: mesocycle.id,
+    weekNumber: targetMicro?.weekNumber ?? resolvedWeekNumber,
+    targetRir: targetMicro?.targetRir ?? 3,
+    isDeload: targetMicro?.isDeload ?? false,
+    items,
+    byMuscleGroup,
+  };
+}
+
+export const getMicrocycleVolumeLandmarksReport =
+  calculateVolumeLandmarkAnalytics;
+
+export function calculateEstimated1RM(
+  load: number,
+  reps: number
+): number {
+  if (load <= 0 || reps <= 0) {
+    return 0;
+  }
+  return Number((load * (1 + reps / 30)).toFixed(2));
+}
+
+export interface ExerciseWeekProgressionSummary {
+  readonly weekNumber: number;
+  readonly isDeload: boolean;
+  readonly targetRir: number;
+  readonly workingLoad: number | null;
+  readonly workingReps: number | null;
+  readonly prescribedLoad: number | null;
+  readonly prescribedReps: number | null;
+  readonly completedSetCount: number;
+  readonly scheduledSetCount: number;
+  readonly estimated1RM: number | null;
+}
+
+export interface ExerciseProgressionAnalyticsItem {
+  readonly exerciseId: string;
+  readonly exerciseName: string;
+  readonly primaryMuscleGroup: PrimaryMuscleGroup;
+  readonly equipmentType: string;
+  readonly weeks: readonly ExerciseWeekProgressionSummary[];
+  readonly baselineEstimated1RM: number | null;
+  readonly latestEstimated1RM: number | null;
+  readonly bestEstimated1RM: number | null;
+  readonly e1RMDelta: number | null;
+}
+
+export function calculateExerciseProgressionAnalytics(
+  mesocycle: Mesocycle,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): ExerciseProgressionAnalyticsItem[] {
+  const exerciseMap = new Map<string, Exercise>();
+  for (const ex of exercises) {
+    exerciseMap.set(ex.id, ex);
+  }
+
+  const orderedMicros = [...mesocycle.microcycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => a.weekNumber - b.weekNumber);
+
+  const exerciseIdsOrdered: string[] = [];
+  const seenIds = new Set<string>();
+
+  for (const micro of orderedMicros) {
+    const orderedWorkouts = [...micro.workouts]
+      .filter((w) => w.deletedAt === null)
+      .sort((a, b) => a.dayNumber - b.dayNumber);
+    for (const workout of orderedWorkouts) {
+      const orderedSlots = [...workout.exerciseSlots]
+        .filter((s) => s.deletedAt === null)
+        .sort((a, b) => a.orderIndex - b.orderIndex);
+      for (const slot of orderedSlots) {
+        if (!seenIds.has(slot.exerciseId)) {
+          seenIds.add(slot.exerciseId);
+          exerciseIdsOrdered.push(slot.exerciseId);
+        }
+      }
+    }
+  }
+
+  return exerciseIdsOrdered.map((exerciseId) => {
+    const exercise = exerciseMap.get(exerciseId);
+    const exerciseName = exercise?.name ?? exerciseId;
+    const primaryMuscleGroup: PrimaryMuscleGroup =
+      exercise?.primaryMuscleGroup ?? 'Chest';
+    const equipmentType = exercise?.equipmentType ?? 'Barbell';
+
+    const weeks: ExerciseWeekProgressionSummary[] = orderedMicros.map(
+      (micro) => {
+        let scheduledSetCount = 0;
+        let completedSetCount = 0;
+        let workingLoad: number | null = null;
+        let workingReps: number | null = null;
+        let prescribedLoad: number | null = null;
+        let prescribedReps: number | null = null;
+        let bestE1rmForWeek: number | null = null;
+
+        for (const workout of micro.workouts) {
+          if (workout.deletedAt !== null) continue;
+          for (const slot of workout.exerciseSlots) {
+            if (slot.deletedAt !== null || slot.exerciseId !== exerciseId) {
+              continue;
+            }
+            const activeRows = [...slot.setRows]
+              .filter((sr) => sr.deletedAt === null)
+              .sort((a, b) => a.setNumber - b.setNumber);
+
+            scheduledSetCount += activeRows.length;
+
+            if (
+              prescribedLoad === null &&
+              activeRows[0]?.prescription.targetLoad !== null &&
+              activeRows[0]?.prescription.targetLoad !== undefined
+            ) {
+              prescribedLoad = activeRows[0].prescription.targetLoad;
+              prescribedReps = activeRows[0].prescription.targetReps;
+            }
+
+            for (const sr of activeRows) {
+              if (
+                sr.completed &&
+                sr.loggedLoad !== null &&
+                sr.loggedReps !== null
+              ) {
+                completedSetCount += 1;
+                const e1rm = calculateEstimated1RM(
+                  sr.loggedLoad,
+                  sr.loggedReps
+                );
+                if (bestE1rmForWeek === null || e1rm > bestE1rmForWeek) {
+                  bestE1rmForWeek = e1rm;
+                  workingLoad = sr.loggedLoad;
+                  workingReps = sr.loggedReps;
+                }
+              }
+            }
+          }
+        }
+
+        return {
+          weekNumber: micro.weekNumber,
+          isDeload: micro.isDeload,
+          targetRir: micro.targetRir,
+          workingLoad,
+          workingReps,
+          prescribedLoad,
+          prescribedReps,
+          completedSetCount,
+          scheduledSetCount,
+          estimated1RM: bestE1rmForWeek,
+        };
+      }
+    );
+
+    const loggedWeeks = weeks.filter((w) => w.estimated1RM !== null);
+    const baselineEstimated1RM = loggedWeeks[0]?.estimated1RM ?? null;
+    const latestEstimated1RM =
+      loggedWeeks[loggedWeeks.length - 1]?.estimated1RM ?? null;
+    const bestEstimated1RM =
+      loggedWeeks.length > 0
+        ? Math.max(...loggedWeeks.map((w) => w.estimated1RM as number))
+        : null;
+    const e1RMDelta =
+      baselineEstimated1RM !== null && latestEstimated1RM !== null
+        ? Number((latestEstimated1RM - baselineEstimated1RM).toFixed(2))
+        : null;
+
+    return {
+      exerciseId,
+      exerciseName,
+      primaryMuscleGroup,
+      equipmentType,
+      weeks,
+      baselineEstimated1RM,
+      latestEstimated1RM,
+      bestEstimated1RM,
+      e1RMDelta,
+    };
+  });
+}
+
+export interface ExerciseHistoricalPerformanceEntry {
+  readonly mesocycleId: string;
+  readonly mesocycleName: string;
+  readonly weekNumber: number;
+  readonly dayNumber: number;
+  readonly workoutLabel: string;
+  readonly isDeload: boolean;
+  readonly workingLoad: number;
+  readonly workingReps: number;
+  readonly completedSets: number;
+  readonly estimated1RM: number;
+  readonly sets: readonly PreviousLoggedSetSummary[];
+}
+
+export interface ExerciseHistoricalPerformanceReport {
+  readonly exerciseId: string;
+  readonly totalCompletedSets: number;
+  readonly personalBest1RM: number | null;
+  readonly entries: readonly ExerciseHistoricalPerformanceEntry[];
+}
+
+export function getExerciseHistoricalPerformance(
+  mesocycles: readonly Mesocycle[],
+  exerciseId: string
+): ExerciseHistoricalPerformanceReport {
+  const orderedMesos = [...mesocycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  const entries: ExerciseHistoricalPerformanceEntry[] = [];
+  let totalCompletedSets = 0;
+  let personalBest1RM: number | null = null;
+
+  for (const meso of orderedMesos) {
+    const orderedMicros = [...meso.microcycles]
+      .filter((m) => m.deletedAt === null)
+      .sort((a, b) => a.weekNumber - b.weekNumber);
+
+    for (const micro of orderedMicros) {
+      const orderedWorkouts = [...micro.workouts]
+        .filter((w) => w.deletedAt === null)
+        .sort((a, b) => a.dayNumber - b.dayNumber);
+
+      for (const workout of orderedWorkouts) {
+        for (const slot of workout.exerciseSlots) {
+          if (slot.deletedAt !== null || slot.exerciseId !== exerciseId) {
+            continue;
+          }
+
+          const completedRows = [...slot.setRows]
+            .filter(
+              (sr) =>
+                sr.deletedAt === null &&
+                sr.completed &&
+                sr.loggedLoad !== null &&
+                sr.loggedReps !== null
+            )
+            .sort((a, b) => a.setNumber - b.setNumber);
+
+          if (completedRows.length === 0) {
+            continue;
+          }
+
+          totalCompletedSets += completedRows.length;
+
+          let bestRow = completedRows[0];
+          let bestE1rm = calculateEstimated1RM(
+            bestRow.loggedLoad as number,
+            bestRow.loggedReps as number
+          );
+
+          const sets: PreviousLoggedSetSummary[] = completedRows.map((sr) => {
+            const load = sr.loggedLoad as number;
+            const reps = sr.loggedReps as number;
+            const e1rm = calculateEstimated1RM(load, reps);
+            if (e1rm > bestE1rm) {
+              bestE1rm = e1rm;
+              bestRow = sr;
+            }
+            return {
+              setNumber: sr.setNumber,
+              loggedLoad: load,
+              loggedReps: reps,
+            };
+          });
+
+          if (personalBest1RM === null || bestE1rm > personalBest1RM) {
+            personalBest1RM = bestE1rm;
+          }
+
+          entries.push({
+            mesocycleId: meso.id,
+            mesocycleName: meso.name,
+            weekNumber: micro.weekNumber,
+            dayNumber: workout.dayNumber,
+            workoutLabel: workout.label,
+            isDeload: micro.isDeload,
+            workingLoad: bestRow.loggedLoad as number,
+            workingReps: bestRow.loggedReps as number,
+            completedSets: completedRows.length,
+            estimated1RM: bestE1rm,
+            sets,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    exerciseId,
+    totalCompletedSets,
+    personalBest1RM,
+    entries,
+  };
+}
+
+export interface MuscleGroupBiofeedbackTrendItem {
+  readonly muscleGroup: MuscleGroup;
+  readonly musclePriority: MusclePriority;
+  readonly sorenessSampleCount: number;
+  readonly exerciseSampleCount: number;
+  readonly averageSoreness: number | null;
+  readonly averagePump: number | null;
+  readonly averageWorkload: number | null;
+  readonly averageJointPain: number | null;
+}
+
+export interface ExerciseBiofeedbackTrendItem {
+  readonly exerciseId: string;
+  readonly exerciseName: string;
+  readonly primaryMuscleGroup: PrimaryMuscleGroup;
+  readonly sampleCount: number;
+  readonly averageJointPain: number | null;
+  readonly averagePump: number | null;
+  readonly averageWorkload: number | null;
+}
+
+export interface MesocycleBiofeedbackTrendsReport {
+  readonly mesocycleId: string;
+  readonly items: readonly MuscleGroupBiofeedbackTrendItem[];
+  readonly byMuscleGroup: Readonly<
+    Record<MuscleGroup, MuscleGroupBiofeedbackTrendItem>
+  >;
+  readonly byExercise: readonly ExerciseBiofeedbackTrendItem[];
+}
+
+export function calculateBiofeedbackTrends(
+  mesocycle: Mesocycle,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): MesocycleBiofeedbackTrendsReport {
+  const exerciseMap = new Map<string, Exercise>();
+  for (const ex of exercises) {
+    exerciseMap.set(ex.id, ex);
+  }
+
+  const sorenessSums = {} as Record<MuscleGroup, { sum: number; count: number }>;
+  const muscleBioSums = {} as Record<
+    MuscleGroup,
+    { jointPainSum: number; pumpSum: number; workloadSum: number; count: number }
+  >;
+
+  for (const muscle of MUSCLE_GROUPS) {
+    sorenessSums[muscle] = { sum: 0, count: 0 };
+    muscleBioSums[muscle] = {
+      jointPainSum: 0,
+      pumpSum: 0,
+      workloadSum: 0,
+      count: 0,
+    };
+  }
+
+  const exerciseBioSums = new Map<
+    string,
+    {
+      exerciseName: string;
+      primaryMuscleGroup: PrimaryMuscleGroup;
+      jointPainSum: number;
+      pumpSum: number;
+      workloadSum: number;
+      count: number;
+    }
+  >();
+
+  for (const micro of mesocycle.microcycles) {
+    if (micro.deletedAt !== null) continue;
+    for (const workout of micro.workouts) {
+      if (workout.deletedAt !== null) continue;
+
+      if (workout.sorenessRatings) {
+        for (const muscle of MUSCLE_GROUPS) {
+          const rating = workout.sorenessRatings[muscle];
+          if (rating !== undefined && rating !== null) {
+            sorenessSums[muscle].sum += rating;
+            sorenessSums[muscle].count += 1;
+          }
+        }
+      }
+
+      for (const slot of workout.exerciseSlots) {
+        if (slot.deletedAt !== null || !slot.biofeedback) {
+          continue;
+        }
+        const ex = exerciseMap.get(slot.exerciseId);
+        const primaryMuscle = ex?.primaryMuscleGroup ?? slot.muscleGroup;
+        const exName = ex?.name ?? slot.exerciseId;
+
+        muscleBioSums[primaryMuscle].jointPainSum += slot.biofeedback.jointPain;
+        muscleBioSums[primaryMuscle].pumpSum += slot.biofeedback.pump;
+        muscleBioSums[primaryMuscle].workloadSum += slot.biofeedback.workload;
+        muscleBioSums[primaryMuscle].count += 1;
+
+        const existingEx = exerciseBioSums.get(slot.exerciseId) ?? {
+          exerciseName: exName,
+          primaryMuscleGroup: primaryMuscle,
+          jointPainSum: 0,
+          pumpSum: 0,
+          workloadSum: 0,
+          count: 0,
+        };
+        existingEx.jointPainSum += slot.biofeedback.jointPain;
+        existingEx.pumpSum += slot.biofeedback.pump;
+        existingEx.workloadSum += slot.biofeedback.workload;
+        existingEx.count += 1;
+        exerciseBioSums.set(slot.exerciseId, existingEx);
+      }
+    }
+  }
+
+  const items: MuscleGroupBiofeedbackTrendItem[] = [];
+  const byMuscleGroup = {} as Record<
+    MuscleGroup,
+    MuscleGroupBiofeedbackTrendItem
+  >;
+
+  for (const muscle of MUSCLE_GROUPS) {
+    const s = sorenessSums[muscle];
+    const b = muscleBioSums[muscle];
+    const item: MuscleGroupBiofeedbackTrendItem = {
+      muscleGroup: muscle,
+      musclePriority: mesocycle.musclePriorities[muscle] ?? 'Maintain',
+      sorenessSampleCount: s.count,
+      exerciseSampleCount: b.count,
+      averageSoreness:
+        s.count > 0 ? Number((s.sum / s.count).toFixed(2)) : null,
+      averagePump:
+        b.count > 0 ? Number((b.pumpSum / b.count).toFixed(2)) : null,
+      averageWorkload:
+        b.count > 0 ? Number((b.workloadSum / b.count).toFixed(2)) : null,
+      averageJointPain:
+        b.count > 0 ? Number((b.jointPainSum / b.count).toFixed(2)) : null,
+    };
+    items.push(item);
+    byMuscleGroup[muscle] = item;
+  }
+
+  const byExercise: ExerciseBiofeedbackTrendItem[] = Array.from(
+    exerciseBioSums.entries()
+  ).map(([exerciseId, acc]) => ({
+    exerciseId,
+    exerciseName: acc.exerciseName,
+    primaryMuscleGroup: acc.primaryMuscleGroup,
+    sampleCount: acc.count,
+    averageJointPain:
+      acc.count > 0 ? Number((acc.jointPainSum / acc.count).toFixed(2)) : null,
+    averagePump:
+      acc.count > 0 ? Number((acc.pumpSum / acc.count).toFixed(2)) : null,
+    averageWorkload:
+      acc.count > 0 ? Number((acc.workloadSum / acc.count).toFixed(2)) : null,
+  }));
+
+  return {
+    mesocycleId: mesocycle.id,
+    items,
+    byMuscleGroup,
+    byExercise,
+  };
+}
+
+export const getMuscleGroupBiofeedbackSummary = calculateBiofeedbackTrends;
+
+export interface RolloverMesocycleOptions {
+  readonly id?: string;
+  readonly name?: string;
+  readonly workoutsPerWeek?: number;
+  readonly microcycleCount?: number;
+  readonly loadUnit?: LoadUnit;
+  readonly templateId?: PrebuiltTemplateId | null;
+  readonly musclePriorities?: Readonly<Record<MuscleGroup, MusclePriority>>;
+  readonly draftWorkouts?: readonly DraftWorkoutDay[];
+  readonly exercises?: readonly Exercise[];
+  readonly equipmentProfile?: EquipmentProfile;
+  readonly priorMesocycles?: readonly Mesocycle[];
+  readonly volumeLandmarks?: Readonly<Record<MuscleGroup, VolumeLandmarks>>;
+  readonly now?: string;
+}
+
+export interface RolloverMesocycleResult {
+  readonly completedSourceMesocycle: Mesocycle;
+  readonly nextMesocycle: Mesocycle;
+  readonly seededPrescriptionsByExerciseId: Readonly<
+    Record<
+      string,
+      { readonly targetLoad: number | null; readonly targetReps: number | null }
+    >
+  >;
+}
+
+export function extractClonedDraftScheduleFromMesocycle(
+  sourceMesocycle: Mesocycle,
+  musclePriorities?: Readonly<Record<MuscleGroup, MusclePriority>>,
+  volumeLandmarks: Readonly<
+    Record<MuscleGroup, VolumeLandmarks>
+  > = DEFAULT_VOLUME_LANDMARKS
+): DraftWorkoutDay[] {
+  const effectivePriorities =
+    musclePriorities ?? sourceMesocycle.musclePriorities;
+  const nonDeloadMicros = [...sourceMesocycle.microcycles]
+    .filter((m) => m.deletedAt === null && !m.isDeload)
+    .sort((a, b) => b.weekNumber - a.weekNumber);
+
+  const latestAccumulationMicro =
+    nonDeloadMicros[0] ??
+    [...sourceMesocycle.microcycles]
+      .filter((m) => m.deletedAt === null)
+      .sort((a, b) => a.weekNumber - b.weekNumber)[0];
+
+  if (!latestAccumulationMicro) {
+    return generateDraftWorkoutSchedule({
+      workoutsPerWeek: sourceMesocycle.workoutsPerWeek,
+      startMethod: 'ClonePreviousMesocycle',
+      templateId: sourceMesocycle.templateId,
+      musclePriorities: effectivePriorities,
+      volumeLandmarks,
+    });
+  }
+
+  const orderedWorkouts = [...latestAccumulationMicro.workouts]
+    .filter((w) => w.deletedAt === null)
+    .sort((a, b) => a.dayNumber - b.dayNumber);
+
+  // Count total slots per MuscleGroup across the microcycle so Week 1 starting sets
+  // reset cleanly to the new block's starting Volume Landmarks (MV for Maintain, MEV for Grow/Emphasize)
+  const slotsPerMuscle = {} as Record<MuscleGroup, number>;
+  const cursorPerMuscle = {} as Record<MuscleGroup, number>;
+  for (const muscle of MUSCLE_GROUPS) {
+    slotsPerMuscle[muscle] = 0;
+    cursorPerMuscle[muscle] = 0;
+  }
+
+  for (const workout of orderedWorkouts) {
+    for (const slot of workout.exerciseSlots) {
+      if (slot.deletedAt === null) {
+        slotsPerMuscle[slot.muscleGroup] += 1;
+      }
+    }
+  }
+
+  return orderedWorkouts.map((workout) => {
+    const activeSlots = [...workout.exerciseSlots]
+      .filter((s) => s.deletedAt === null)
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+
+    const draftSlots: DraftExerciseSlot[] = activeSlots.map((slot, idx) => {
+      const muscle = slot.muscleGroup;
+      const priority = effectivePriorities[muscle] ?? 'Maintain';
+      const targetWeeklySets = getWeek1TargetDirectSets(
+        muscle,
+        priority,
+        volumeLandmarks
+      );
+      const totalSlotsForMuscle = Math.max(1, slotsPerMuscle[muscle]);
+      const slotIndexForMuscle = cursorPerMuscle[muscle];
+      cursorPerMuscle[muscle] += 1;
+
+      const baseSets = Math.floor(targetWeeklySets / totalSlotsForMuscle);
+      const remainder = targetWeeklySets % totalSlotsForMuscle;
+      const computedSetCount = Math.max(
+        1,
+        baseSets + (slotIndexForMuscle < remainder ? 1 : 0)
+      );
+
+      return {
+        id: `cloned-day-${workout.dayNumber}-slot-${idx + 1}`,
+        orderIndex: idx + 1,
+        muscleGroup: slot.muscleGroup,
+        exerciseId: slot.exerciseId,
+        week1SetCount: computedSetCount,
+        deloadSetCount: Math.max(1, Math.floor(computedSetCount / 2)),
+      };
+    });
+
+    return {
+      dayNumber: workout.dayNumber,
+      label: workout.label,
+      slots: draftSlots,
+    };
+  });
+}
+
+function deriveNextMesocycleName(sourceName: string): string {
+  const trimmed = sourceName.trim();
+  const blockMatch = trimmed.match(/^(.*#\s*)(\d+)(.*)$/);
+  if (blockMatch) {
+    const nextNum = Number(blockMatch[2]) + 1;
+    return `${blockMatch[1]}${nextNum}${blockMatch[3]}`;
+  }
+  return `${trimmed} (Rollover)`;
+}
+
+export function rolloverMesocycle(
+  sourceMesocycle: Mesocycle,
+  options: RolloverMesocycleOptions = {}
+): RolloverMesocycleResult {
+  const timestamp = options.now ?? new Date().toISOString();
+  const completedSourceMesocycle: Mesocycle = {
+    ...sourceMesocycle,
+    status: 'Completed',
+    updatedAt: timestamp,
+  };
+
+  const historyList: readonly Mesocycle[] = [
+    completedSourceMesocycle,
+    ...(options.priorMesocycles ?? []),
+  ];
+  const seededPrescriptionsByExerciseId =
+    extractSeededPrescriptionsFromMesocycles(historyList);
+
+  const musclePriorities =
+    options.musclePriorities ?? sourceMesocycle.musclePriorities;
+  const workoutsPerWeek =
+    options.workoutsPerWeek ?? sourceMesocycle.workoutsPerWeek;
+  const microcycleCount =
+    options.microcycleCount ?? sourceMesocycle.microcycleCount;
+  const loadUnit = options.loadUnit ?? sourceMesocycle.loadUnit;
+  const templateId =
+    options.templateId !== undefined
+      ? options.templateId
+      : sourceMesocycle.templateId ?? null;
+
+  const draftWorkouts =
+    options.draftWorkouts ??
+    (workoutsPerWeek === sourceMesocycle.workoutsPerWeek
+      ? extractClonedDraftScheduleFromMesocycle(
+          sourceMesocycle,
+          musclePriorities,
+          options.volumeLandmarks
+        )
+      : undefined);
+
+  const nextMesocycle = createMaterializedMesocycle({
+    id: options.id,
+    name: options.name ?? deriveNextMesocycleName(sourceMesocycle.name),
+    workoutsPerWeek,
+    microcycleCount,
+    loadUnit,
+    startMethod: 'ClonePreviousMesocycle',
+    templateId,
+    sourceMesocycleId: sourceMesocycle.id,
+    musclePriorities,
+    draftWorkouts,
+    exercises: options.exercises,
+    equipmentProfile: options.equipmentProfile,
+    seededPrescriptionsByExerciseId,
+    now: timestamp,
+  });
+
+  return {
+    completedSourceMesocycle,
+    nextMesocycle,
+    seededPrescriptionsByExerciseId,
+  };
+}
+
+export function cloneMesocycleWithRollover(
+  sourceMesocycle: Mesocycle,
+  options: RolloverMesocycleOptions = {}
+): Mesocycle {
+  return rolloverMesocycle(sourceMesocycle, options).nextMesocycle;
+}

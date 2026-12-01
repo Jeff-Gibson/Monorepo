@@ -19,6 +19,8 @@ import {
   PrebuiltTemplateId,
   PrimaryMuscleGroup,
   removeSetRowFromSlot,
+  rolloverMesocycle,
+  RolloverMesocycleOptions,
   SecondaryMuscleGroup,
   SetRow,
   SetRowPatch,
@@ -521,6 +523,34 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     const existing = await this.requireMesocycle(mesocycleId);
     const updated = finishWorkout(existing, workoutId, now);
     return this.save(updated);
+  }
+
+  async rolloverMesocycle(
+    sourceMesocycleId: string,
+    options?: RolloverMesocycleOptions
+  ): Promise<Mesocycle> {
+    const sourceMesocycle = await this.requireMesocycle(sourceMesocycleId);
+    const allMesocycles = await this.findAll();
+    const priorMesocycles =
+      options?.priorMesocycles ??
+      allMesocycles.filter((m) => m.id !== sourceMesocycleId);
+    const exercises = options?.exercises ?? this.loadExercisesCatalog();
+
+    const result = rolloverMesocycle(sourceMesocycle, {
+      ...options,
+      priorMesocycles,
+      exercises,
+    });
+
+    await this.save(result.completedSourceMesocycle);
+    return this.save(result.nextMesocycle);
+  }
+
+  async cloneMesocycle(
+    sourceMesocycleId: string,
+    options?: RolloverMesocycleOptions
+  ): Promise<Mesocycle> {
+    return this.rolloverMesocycle(sourceMesocycleId, options);
   }
 
   private async requireMesocycle(mesocycleId: string): Promise<Mesocycle> {

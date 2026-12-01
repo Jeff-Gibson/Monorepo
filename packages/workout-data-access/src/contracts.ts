@@ -7,6 +7,7 @@ import {
   ExerciseFilterCriteria,
   LogPreExerciseSorenessInput,
   Mesocycle,
+  RolloverMesocycleOptions,
   SetRowPatch,
   SubmitPostExerciseBiofeedbackInput,
   SwapExerciseInSlotInput,
@@ -81,5 +82,13 @@ export interface MesocycleRepository {
     mesocycleId: string,
     workoutId: string,
     now?: string
+  ): Promise<Mesocycle>;
+  rolloverMesocycle(
+    sourceMesocycleId: string,
+    options?: RolloverMesocycleOptions
+  ): Promise<Mesocycle>;
+  cloneMesocycle(
+    sourceMesocycleId: string,
+    options?: RolloverMesocycleOptions
   ): Promise<Mesocycle>;
 }
