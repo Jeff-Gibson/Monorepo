@@ -1,6 +1,8 @@
 import {
+  addSetRowToSlot,
   ExerciseBiofeedback,
   ExerciseSlot,
+  finishWorkout,
   LoadUnit,
   Mesocycle,
   MesocycleStartMethod,
@@ -10,8 +12,14 @@ import {
   MusclePriority,
   PrebuiltTemplateId,
   PrimaryMuscleGroup,
+  removeSetRowFromSlot,
   SetRow,
+  SetRowPatch,
   SorenessRating,
+  startWorkout,
+  swapExerciseInSlot,
+  SwapExerciseInSlotInput,
+  updateSetRow,
   Workout,
   WorkoutStatus,
 } from '@monorepo/workout-domain';
@@ -303,7 +311,7 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     }
 
     const hydrated = await this.findById(mesocycle.id, {
-      includeDeleted: true,
+      includeDeleted: false,
     });
     return hydrated ?? mesocycle;
   }
@@ -371,6 +379,82 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
       .run(timestamp, timestamp, id);
 
     return this.findById(id, { includeDeleted: true });
+  }
+
+  async startWorkout(
+    mesocycleId: string,
+    workoutId: string,
+    now?: string
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = startWorkout(existing, workoutId, now);
+    return this.save(updated);
+  }
+
+  async saveSetRow(
+    mesocycleId: string,
+    setRowId: string,
+    patch: SetRowPatch,
+    now?: string
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = updateSetRow(existing, setRowId, patch, now);
+    return this.save(updated);
+  }
+
+  async addSetRow(
+    mesocycleId: string,
+    exerciseSlotId: string,
+    now?: string
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = addSetRowToSlot(existing, exerciseSlotId, now);
+    return this.save(updated);
+  }
+
+  async removeSetRow(
+    mesocycleId: string,
+    exerciseSlotId: string,
+    setRowId: string,
+    now?: string
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = removeSetRowFromSlot(
+      existing,
+      exerciseSlotId,
+      setRowId,
+      now
+    );
+    return this.save(updated);
+  }
+
+  async swapExerciseSlot(
+    mesocycleId: string,
+    input: SwapExerciseInSlotInput
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = swapExerciseInSlot(existing, input);
+    return this.save(updated);
+  }
+
+  async completeWorkout(
+    mesocycleId: string,
+    workoutId: string,
+    now?: string
+  ): Promise<Mesocycle> {
+    const existing = await this.requireMesocycle(mesocycleId);
+    const updated = finishWorkout(existing, workoutId, now);
+    return this.save(updated);
+  }
+
+  private async requireMesocycle(mesocycleId: string): Promise<Mesocycle> {
+    const existing = await this.findById(mesocycleId, {
+      includeDeleted: true,
+    });
+    if (!existing) {
+      throw new Error(`Mesocycle not found: ${mesocycleId}`);
+    }
+    return existing;
   }
 
   private hydrateMesocycle(

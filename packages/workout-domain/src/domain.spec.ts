@@ -18,6 +18,17 @@ import {
   createMaterializedMesocycle,
   calculateWeeklyDirectSets,
   getMesocycleMatrixSummary,
+  findActiveOrNextWorkout,
+  getTodayWorkoutContext,
+  getPreviousExerciseSlotPerformance,
+  extractSeededPrescriptionsFromMesocycles,
+  startWorkout,
+  updateSetRow,
+  logSetRow,
+  finishWorkout,
+  addSetRowToSlot,
+  removeSetRowFromSlot,
+  swapExerciseInSlot,
 } from './index';
 
 describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
@@ -554,6 +565,632 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
     expect(matrixSummary.weeklyDirectSetsByWeek[1]['Front Delts']).toBe(0);
   });
 });
+
+describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', () => {
+  it('resolves the next scheduled Planned or active InProgress Workout in chronological Microcycle and Workout order, along with ExerciseSlot prescriptions and previous performance', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    const meso = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #2',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper Body A',
+          slots: [
+            {
+              id: 'draft-u1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: SEEDED_EXERCISES.find(
+                (e) => e.name === 'Barbell Bench Press'
+              )!.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'draft-l1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'draft-l2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      seededPrescriptionsByExerciseId: {
+        [legCurl.id]: { targetLoad: 130, targetReps: 12 },
+      },
+      now: '2026-05-01T08:00:00.000Z',
+    });
+
+    // Initially Week 1 Day 1 is Planned and should be resolved as next workout
+    const initialFound = findActiveOrNextWorkout(meso);
+    expect(initialFound).not.toBeNull();
+    expect(initialFound?.microcycle.weekNumber).toBe(1);
+    expect(initialFound?.workout.dayNumber).toBe(1);
+    expect(initialFound?.workout.status).toBe('Planned');
+
+    // Simulate Week 1 Day 1 completed, and examine Week 1 Day 2 on Today Dashboard
+    const mesoAfterDay1Completed = {
+      ...meso,
+      microcycles: meso.microcycles.map((m, idx) =>
+        idx === 0
+          ? {
+              ...m,
+              workouts: m.workouts.map((w, wIdx) =>
+                wIdx === 0
+                  ? {
+                      ...w,
+                      status: 'Completed' as const,
+                      completedAt: '2026-05-01T09:00:00.000Z',
+                    }
+                  : w
+              ),
+            }
+          : m
+      ),
+    };
+
+    const todayCtx = getTodayWorkoutContext(
+      mesoAfterDay1Completed,
+      SEEDED_EXERCISES
+    );
+    expect(todayCtx).not.toBeNull();
+    expect(todayCtx?.mesocycle.name).toBe('Upper / Lower Block #2');
+    expect(todayCtx?.microcycle.weekNumber).toBe(1);
+    expect(todayCtx?.microcycle.targetRir).toBe(3);
+    expect(todayCtx?.workout.dayNumber).toBe(2);
+    expect(todayCtx?.workout.label).toBe('Lower Body A');
+    expect(todayCtx?.totalSets).toBe(5);
+    expect(todayCtx?.slots.length).toBe(2);
+
+    // Slot 1 (Squat) is unseeded in Week 1 -> targetRir: 3, targetLoad: null, targetReps: null
+    expect(todayCtx?.slots[0].exercise?.name).toBe('High Bar Back Squat');
+    expect(todayCtx?.slots[0].musclePriority).toBe('Emphasize');
+    expect(todayCtx?.slots[0].isUnseeded).toBe(true);
+    expect(todayCtx?.slots[0].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: null,
+      targetReps: null,
+    });
+    expect(todayCtx?.slots[0].previousPerformance).toBeNull();
+
+    // Slot 2 (Seated Leg Curl) is history-seeded in Week 1 -> targetLoad: 130, targetReps: 12, targetRir: 3
+    expect(todayCtx?.slots[1].exercise?.name).toBe('Seated Leg Curl');
+    expect(todayCtx?.slots[1].musclePriority).toBe('Grow');
+    expect(todayCtx?.slots[1].isUnseeded).toBe(false);
+    expect(todayCtx?.slots[1].prescription).toEqual({
+      targetRir: 3,
+      targetLoad: 130,
+      targetReps: 12,
+    });
+
+    // Verify getPreviousExerciseSlotPerformance resolves prior week's logged sets when in Week 2
+    const mesoWithWeek1Logged = {
+      ...mesoAfterDay1Completed,
+      microcycles: mesoAfterDay1Completed.microcycles.map((m, idx) =>
+        idx === 0
+          ? {
+              ...m,
+              workouts: m.workouts.map((w, wIdx) =>
+                wIdx === 1
+                  ? {
+                      ...w,
+                      status: 'Completed' as const,
+                      completedAt: '2026-05-02T10:00:00.000Z',
+                      exerciseSlots: w.exerciseSlots.map((slot, sIdx) =>
+                        sIdx === 0
+                          ? {
+                              ...slot,
+                              setRows: slot.setRows.map((sr, rIdx) => ({
+                                ...sr,
+                                loggedLoad: 220,
+                                loggedReps: rIdx === 2 ? 7 : 8,
+                                completed: true,
+                              })),
+                            }
+                          : slot
+                      ),
+                    }
+                  : w
+              ),
+            }
+          : m
+      ),
+    };
+
+    const week2Day2Slot1 =
+      mesoWithWeek1Logged.microcycles[1].workouts[1].exerciseSlots[0];
+    const prevPerf = getPreviousExerciseSlotPerformance(
+      mesoWithWeek1Logged,
+      {
+        weekNumber: 2,
+        dayNumber: 2,
+        orderIndex: week2Day2Slot1.orderIndex,
+        exerciseId: week2Day2Slot1.exerciseId,
+      }
+    );
+    expect(prevPerf).toEqual({
+      weekNumber: 1,
+      sets: [
+        { setNumber: 1, loggedLoad: 220, loggedReps: 8 },
+        { setNumber: 2, loggedLoad: 220, loggedReps: 8 },
+        { setNumber: 3, loggedLoad: 220, loggedReps: 7 },
+      ],
+    });
+  });
+
+  it('starts a Planned Workout (InProgress), carries SetRow 1 logged weight and reps forward onto remaining unlogged SetRows for an unseeded ExerciseSlot, seeds Week 1 prescriptions from prior non-deload history, and finishes the Workout (Completed)', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    // Build a prior Mesocycle where Seated Leg Curl was logged at 130 x 12 in non-deload Week 3 and 90 x 12 in Deload Week 4
+    const priorMeso = createMaterializedMesocycle({
+      name: 'Block #1',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'p-1',
+              orderIndex: 1,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower B',
+          slots: [
+            {
+              id: 'p-2',
+              orderIndex: 1,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-03-01T10:00:00.000Z',
+    });
+
+    const priorMesoWithLoggedHistory = {
+      ...priorMeso,
+      microcycles: priorMeso.microcycles.map((micro) => {
+        if (micro.weekNumber === 3) {
+          // Non-deload working set history: 130 lbs x 12 reps
+          return {
+            ...micro,
+            workouts: micro.workouts.map((w, idx) =>
+              idx === 0
+                ? {
+                    ...w,
+                    status: 'Completed' as const,
+                    exerciseSlots: w.exerciseSlots.map((s) => ({
+                      ...s,
+                      setRows: s.setRows.map((sr) => ({
+                        ...sr,
+                        loggedLoad: 130,
+                        loggedReps: 12,
+                        completed: true,
+                      })),
+                    })),
+                  }
+                : w
+            ),
+          };
+        }
+        if (micro.weekNumber === 4) {
+          // Deload week: 90 lbs x 12 reps (should be ignored for non-deload seeding!)
+          return {
+            ...micro,
+            workouts: micro.workouts.map((w, idx) =>
+              idx === 0
+                ? {
+                    ...w,
+                    status: 'Completed' as const,
+                    exerciseSlots: w.exerciseSlots.map((s) => ({
+                      ...s,
+                      setRows: s.setRows.map((sr) => ({
+                        ...sr,
+                        loggedLoad: 90,
+                        loggedReps: 12,
+                        completed: true,
+                      })),
+                    })),
+                  }
+                : w
+            ),
+          };
+        }
+        return micro;
+      }),
+    };
+
+    const seededMap = extractSeededPrescriptionsFromMesocycles([
+      priorMesoWithLoggedHistory,
+    ]);
+    expect(seededMap[legCurl.id]).toEqual({
+      targetLoad: 130,
+      targetReps: 12,
+    });
+    expect(seededMap[squat.id]).toBeUndefined();
+
+    // Now create Block #2 with Squat (unseeded) and Seated Leg Curl (seeded from prior non-deload history)
+    let meso = createMaterializedMesocycle({
+      name: 'Block #2',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'b2-s1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'b2-s2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 'b2-s3',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+      ],
+      seededPrescriptionsByExerciseId: seededMap,
+      now: '2026-05-10T08:00:00.000Z',
+    });
+
+    const week1Day1 = meso.microcycles[0].workouts[0];
+    expect(week1Day1.status).toBe('Planned');
+
+    // Start the workout
+    meso = startWorkout(meso, week1Day1.id, '2026-05-10T08:05:00.000Z');
+    const startedWorkout = meso.microcycles[0].workouts[0];
+    expect(startedWorkout.status).toBe('InProgress');
+    expect(startedWorkout.updatedAt).toBe('2026-05-10T08:05:00.000Z');
+
+    // Verify Unseeded Squat slot has targetLoad: null, targetReps: null
+    const squatSlot = startedWorkout.exerciseSlots[0];
+    expect(squatSlot.setRows.map((sr) => sr.prescription)).toEqual([
+      { targetRir: 3, targetLoad: null, targetReps: null },
+      { targetRir: 3, targetLoad: null, targetReps: null },
+      { targetRir: 3, targetLoad: null, targetReps: null },
+    ]);
+
+    // Verify History-Seeded Leg Curl slot has targetLoad: 130, targetReps: 12
+    const curlSlot = startedWorkout.exerciseSlots[1];
+    expect(curlSlot.setRows.map((sr) => sr.prescription)).toEqual([
+      { targetRir: 3, targetLoad: 130, targetReps: 12 },
+      { targetRir: 3, targetLoad: 130, targetReps: 12 },
+      { targetRir: 3, targetLoad: 130, targetReps: 12 },
+    ]);
+
+    // Log SetRow 1 on unseeded Squat: 225 lbs x 8 reps
+    meso = logSetRow(
+      meso,
+      squatSlot.setRows[0].id,
+      {
+        loggedLoad: 225,
+        loggedReps: 8,
+        completed: true,
+      },
+      '2026-05-10T08:10:00.000Z'
+    );
+
+    const updatedSquatSlot =
+      meso.microcycles[0].workouts[0].exerciseSlots[0];
+    // Set 1 is completed with 225 x 8
+    expect(updatedSquatSlot.setRows[0].loggedLoad).toBe(225);
+    expect(updatedSquatSlot.setRows[0].loggedReps).toBe(8);
+    expect(updatedSquatSlot.setRows[0].completed).toBe(true);
+
+    // Remaining unlogged SetRows (Set 2 and Set 3) in the unseeded slot pre-fill with 225 and 8 as editable defaults while staying completed === false
+    expect(updatedSquatSlot.setRows[1].loggedLoad).toBe(225);
+    expect(updatedSquatSlot.setRows[1].loggedReps).toBe(8);
+    expect(updatedSquatSlot.setRows[1].completed).toBe(false);
+    expect(updatedSquatSlot.setRows[2].loggedLoad).toBe(225);
+    expect(updatedSquatSlot.setRows[2].loggedReps).toBe(8);
+    expect(updatedSquatSlot.setRows[2].completed).toBe(false);
+
+    // User can edit Set 3's pre-filled reps to 7 and mark Set 2 and Set 3 completed
+    meso = updateSetRow(
+      meso,
+      updatedSquatSlot.setRows[1].id,
+      { completed: true },
+      '2026-05-10T08:13:00.000Z'
+    );
+    meso = updateSetRow(
+      meso,
+      updatedSquatSlot.setRows[2].id,
+      { loggedReps: 7, completed: true },
+      '2026-05-10T08:16:00.000Z'
+    );
+
+    const completedSquatRows =
+      meso.microcycles[0].workouts[0].exerciseSlots[0].setRows;
+    expect(completedSquatRows.map((r) => ({
+      load: r.loggedLoad,
+      reps: r.loggedReps,
+      completed: r.completed,
+    }))).toEqual([
+      { load: 225, reps: 8, completed: true },
+      { load: 225, reps: 8, completed: true },
+      { load: 225, reps: 7, completed: true },
+    ]);
+
+    // Finish the workout and verify state transitions to Completed and Calendar Matrix advances NEXT to Day 2
+    meso = finishWorkout(meso, week1Day1.id, '2026-05-10T08:50:00.000Z');
+    const finishedWorkout = meso.microcycles[0].workouts[0];
+    expect(finishedWorkout.status).toBe('Completed');
+    expect(finishedWorkout.completedAt).toBe('2026-05-10T08:50:00.000Z');
+
+    const summary = getMesocycleMatrixSummary(meso, SEEDED_EXERCISES);
+    expect(summary.completedWorkouts).toBe(1);
+    expect(summary.nextWorkout).toEqual({
+      workoutId: meso.microcycles[0].workouts[1].id,
+      weekNumber: 1,
+      dayNumber: 2,
+    });
+  });
+
+  it('adds and removes SetRows on the fly during a Workout and swaps an Exercise for todayOnly vs remainingMicrocycles', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
+    const frontSquat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Front Squat'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'Block #3',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'b3-s1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 'b3-s2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-06-01T08:00:00.000Z',
+    });
+
+    // Complete Week 1 Day 1 and Day 2 so we are now in Week 2 Day 1
+    meso = finishWorkout(
+      meso,
+      meso.microcycles[0].workouts[0].id,
+      '2026-06-01T09:00:00.000Z'
+    );
+    meso = finishWorkout(
+      meso,
+      meso.microcycles[0].workouts[1].id,
+      '2026-06-03T09:00:00.000Z'
+    );
+
+    const week2Day1 = meso.microcycles[1].workouts[0];
+    meso = startWorkout(meso, week2Day1.id, '2026-06-08T08:00:00.000Z');
+    const slotW2D1 = meso.microcycles[1].workouts[0].exerciseSlots[0];
+
+    // Log Set 1 with 225 x 8
+    meso = logSetRow(
+      meso,
+      slotW2D1.setRows[0].id,
+      { loggedLoad: 225, loggedReps: 8, completed: true },
+      '2026-06-08T08:05:00.000Z'
+    );
+
+    // + Add Set to Week 2 Day 1 Slot 1
+    meso = addSetRowToSlot(meso, slotW2D1.id, '2026-06-08T08:06:00.000Z');
+    const slotAfterAdd = meso.microcycles[1].workouts[0].exerciseSlots[0];
+    const activeRowsAfterAdd = slotAfterAdd.setRows.filter(
+      (sr) => sr.deletedAt === null
+    );
+    expect(activeRowsAfterAdd.length).toBe(3);
+    expect(activeRowsAfterAdd[2].setNumber).toBe(3);
+    expect(activeRowsAfterAdd[2].prescription.targetRir).toBe(2); // Week 2 targetRir = 2
+    expect(activeRowsAfterAdd[2].loggedLoad).toBe(225);
+    expect(activeRowsAfterAdd[2].loggedReps).toBe(8);
+    expect(activeRowsAfterAdd[2].completed).toBe(false);
+
+    // Week 3 Day 1 Slot 1 is unaffected by today's + Add Set
+    expect(
+      meso.microcycles[2].workouts[0].exerciseSlots[0].setRows.filter(
+        (sr) => sr.deletedAt === null
+      ).length
+    ).toBe(2);
+
+    // Remove uncompleted Set 2 from Week 2 Day 1 Slot 1
+    const set2Id = activeRowsAfterAdd[1].id;
+    meso = removeSetRowFromSlot(
+      meso,
+      slotW2D1.id,
+      set2Id,
+      '2026-06-08T08:07:00.000Z'
+    );
+    const slotAfterRemove = meso.microcycles[1].workouts[0].exerciseSlots[0];
+    const activeRowsAfterRemove = slotAfterRemove.setRows.filter(
+      (sr) => sr.deletedAt === null
+    );
+    expect(activeRowsAfterRemove.length).toBe(2);
+    expect(activeRowsAfterRemove.map((r) => r.setNumber)).toEqual([1, 2]);
+    const deletedRow = slotAfterRemove.setRows.find((r) => r.id === set2Id);
+    expect(deletedRow?.deletedAt).toBe('2026-06-08T08:07:00.000Z');
+
+    // Swap Exercise in Week 2 Day 1 Slot 1 with scope: 'todayOnly' -> Hack Squat
+    const mesoTodaySwap = swapExerciseInSlot(meso, {
+      workoutId: week2Day1.id,
+      exerciseSlotId: slotW2D1.id,
+      newExerciseId: hackSquat.id,
+      scope: 'todayOnly',
+      now: '2026-06-08T08:10:00.000Z',
+    });
+
+    // Week 1 (completed) remains Squat, Week 2 Day 1 becomes Hack Squat, Week 3 & Week 4 Day 1 remain Squat
+    expect(
+      mesoTodaySwap.microcycles[0].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+    expect(
+      mesoTodaySwap.microcycles[1].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(hackSquat.id);
+    expect(
+      mesoTodaySwap.microcycles[2].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+    expect(
+      mesoTodaySwap.microcycles[3].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+
+    // Swap Exercise in Week 2 Day 1 Slot 1 with scope: 'remainingMicrocycles' -> Front Squat
+    const mesoRemainingSwap = swapExerciseInSlot(meso, {
+      workoutId: week2Day1.id,
+      exerciseSlotId: slotW2D1.id,
+      newExerciseId: frontSquat.id,
+      scope: 'remainingMicrocycles',
+      historicalSeed: { targetLoad: 185, targetReps: 8 },
+      now: '2026-06-08T08:12:00.000Z',
+    });
+
+    // Week 1 (completed) remains Squat; Week 2, Week 3, Week 4 Day 1 Slot 1 all become Front Squat
+    expect(
+      mesoRemainingSwap.microcycles[0].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+    expect(
+      mesoRemainingSwap.microcycles[1].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(frontSquat.id);
+    expect(
+      mesoRemainingSwap.microcycles[2].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(frontSquat.id);
+    expect(
+      mesoRemainingSwap.microcycles[3].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(frontSquat.id);
+    // Day 2 slots remain untouched
+    expect(
+      mesoRemainingSwap.microcycles[1].workouts[1].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+    // Historical seed applied to swapped slots
+    expect(
+      mesoRemainingSwap.microcycles[1].workouts[0].exerciseSlots[0].setRows[0]
+        .prescription
+    ).toEqual({
+      targetRir: 2,
+      targetLoad: 185,
+      targetReps: 8,
+    });
+  });
+});
+
+
+
 
 
 

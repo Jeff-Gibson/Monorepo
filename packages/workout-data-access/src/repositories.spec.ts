@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createMaterializedMesocycle,
   getDefaultMusclePriorities,
+  getMesocycleMatrixSummary,
   SEEDED_EXERCISES,
 } from '@monorepo/workout-domain';
 import {
@@ -249,6 +250,217 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     });
     expect(allIncludingDeleted.length).toBe(1);
     expect(allIncludingDeleted[0].deletedAt).toBe('2026-04-06T10:00:00.000Z');
+  });
+
+  it('persists live active Workout mutations immediately to SQLite (startWorkout, saveSetRow with Week 1 Set 1 carry-forward, addSetRow, removeSetRow soft-delete, swapExerciseSlot todayOnly vs remainingMicrocycles, and completeWorkout)', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const mesoRepo1 = new SqliteMesocycleRepository(db);
+
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Quads: 'Emphasize',
+      Hamstrings: 'Grow',
+    });
+
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+    const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
+    const frontSquat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Front Squat'
+    )!;
+    const legCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Seated Leg Curl'
+    )!;
+
+    const initialMeso = createMaterializedMesocycle({
+      name: 'Live Logger Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Lower Body A',
+          slots: [
+            {
+              id: 'll-1',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+            {
+              id: 'll-2',
+              orderIndex: 2,
+              muscleGroup: 'Hamstrings',
+              exerciseId: legCurl.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower Body B',
+          slots: [
+            {
+              id: 'll-3',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+      ],
+      seededPrescriptionsByExerciseId: {
+        [legCurl.id]: { targetLoad: 130, targetReps: 12 },
+      },
+      now: '2026-06-10T08:00:00.000Z',
+    });
+
+    await mesoRepo1.save(initialMeso);
+
+    const week1Day1 = initialMeso.microcycles[0].workouts[0];
+
+    // 1. Start Workout and verify immediate SQLite persistence across a fresh repository instance
+    await mesoRepo1.startWorkout(
+      initialMeso.id,
+      week1Day1.id,
+      '2026-06-10T08:05:00.000Z'
+    );
+
+    const restartRepo1 = new SqliteMesocycleRepository(db);
+    const afterStart = await restartRepo1.findById(initialMeso.id);
+    expect(afterStart?.microcycles[0].workouts[0].status).toBe('InProgress');
+
+    // 2. Log SetRow 1 on unseeded Squat (225 x 8, completed: true) and verify Set 1 carry-forward persists to SQLite immediately
+    const squatSlot = afterStart!.microcycles[0].workouts[0].exerciseSlots[0];
+    await restartRepo1.saveSetRow(
+      initialMeso.id,
+      squatSlot.setRows[0].id,
+      { loggedLoad: 225, loggedReps: 8, completed: true },
+      '2026-06-10T08:10:00.000Z'
+    );
+
+    const restartRepo2 = new SqliteMesocycleRepository(db);
+    const afterSet1 = await restartRepo2.findById(initialMeso.id);
+    const persistedSquatRows =
+      afterSet1!.microcycles[0].workouts[0].exerciseSlots[0].setRows;
+    expect(
+      persistedSquatRows.map((r) => ({
+        setNumber: r.setNumber,
+        loggedLoad: r.loggedLoad,
+        loggedReps: r.loggedReps,
+        completed: r.completed,
+      }))
+    ).toEqual([
+      { setNumber: 1, loggedLoad: 225, loggedReps: 8, completed: true },
+      { setNumber: 2, loggedLoad: 225, loggedReps: 8, completed: false },
+      { setNumber: 3, loggedLoad: 225, loggedReps: 8, completed: false },
+    ]);
+
+    // 3. Add a SetRow (+ Add Set) and Remove an uncompleted SetRow, verifying soft-delete (deletedAt) in SQLite
+    const afterAdd = await restartRepo2.addSetRow(
+      initialMeso.id,
+      squatSlot.id,
+      '2026-06-10T08:12:00.000Z'
+    );
+    const rowsAfterAdd =
+      afterAdd.microcycles[0].workouts[0].exerciseSlots[0].setRows;
+    expect(rowsAfterAdd.length).toBe(4);
+    expect(rowsAfterAdd[3].setNumber).toBe(4);
+    expect(rowsAfterAdd[3].loggedLoad).toBe(225);
+    expect(rowsAfterAdd[3].loggedReps).toBe(8);
+
+    const row3IdToRemove = rowsAfterAdd[2].id;
+    await restartRepo2.removeSetRow(
+      initialMeso.id,
+      squatSlot.id,
+      row3IdToRemove,
+      '2026-06-10T08:14:00.000Z'
+    );
+
+    const restartRepo3 = new SqliteMesocycleRepository(db);
+    const activeAfterRemove = await restartRepo3.findById(initialMeso.id);
+    const activeRows =
+      activeAfterRemove!.microcycles[0].workouts[0].exerciseSlots[0].setRows;
+    expect(activeRows.length).toBe(3);
+    expect(activeRows.map((r) => r.setNumber)).toEqual([1, 2, 3]);
+
+    const includingDeleted = await restartRepo3.findById(initialMeso.id, {
+      includeDeleted: true,
+    });
+    const allRowsInSqlite =
+      includingDeleted!.microcycles[0].workouts[0].exerciseSlots[0].setRows;
+    expect(allRowsInSqlite.length).toBe(4);
+    const softDeletedRow = allRowsInSqlite.find((r) => r.id === row3IdToRemove);
+    expect(softDeletedRow?.deletedAt).toBe('2026-06-10T08:14:00.000Z');
+
+    // 4. Swap Exercise for todayOnly vs remainingMicrocycles
+    await restartRepo3.swapExerciseSlot(initialMeso.id, {
+      workoutId: week1Day1.id,
+      exerciseSlotId: squatSlot.id,
+      newExerciseId: hackSquat.id,
+      scope: 'todayOnly',
+      now: '2026-06-10T08:20:00.000Z',
+    });
+
+    const afterTodaySwap = await restartRepo3.findById(initialMeso.id);
+    expect(
+      afterTodaySwap!.microcycles[0].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(hackSquat.id);
+    expect(
+      afterTodaySwap!.microcycles[1].workouts[0].exerciseSlots[0].exerciseId
+    ).toBe(squat.id);
+
+    // Complete Week 1 Day 1 and check SQLite state + Calendar Matrix summary
+    const afterCompleteW1D1 = await restartRepo3.completeWorkout(
+      initialMeso.id,
+      week1Day1.id,
+      '2026-06-10T08:45:00.000Z'
+    );
+    expect(afterCompleteW1D1.microcycles[0].workouts[0].status).toBe(
+      'Completed'
+    );
+    expect(afterCompleteW1D1.microcycles[0].workouts[0].completedAt).toBe(
+      '2026-06-10T08:45:00.000Z'
+    );
+
+    const matrixAfterW1D1 = getMesocycleMatrixSummary(
+      afterCompleteW1D1,
+      SEEDED_EXERCISES
+    );
+    expect(matrixAfterW1D1.completedWorkouts).toBe(1);
+    expect(matrixAfterW1D1.nextWorkout).toEqual({
+      workoutId: afterCompleteW1D1.microcycles[0].workouts[1].id,
+      weekNumber: 1,
+      dayNumber: 2,
+    });
+
+    // Now on Week 1 Day 2, swap Slot 1 with scope: 'remainingMicrocycles' -> Front Squat
+    const week1Day2 = afterCompleteW1D1.microcycles[0].workouts[1];
+    const w1d2Slot1 = week1Day2.exerciseSlots[0];
+    await restartRepo3.swapExerciseSlot(initialMeso.id, {
+      workoutId: week1Day2.id,
+      exerciseSlotId: w1d2Slot1.id,
+      newExerciseId: frontSquat.id,
+      scope: 'remainingMicrocycles',
+      now: '2026-06-12T08:00:00.000Z',
+    });
+
+    const restartRepo4 = new SqliteMesocycleRepository(db);
+    const afterRemainingSwap = await restartRepo4.findById(initialMeso.id);
+    for (let w = 0; w < 4; w++) {
+      expect(
+        afterRemainingSwap!.microcycles[w].workouts[1].exerciseSlots[0]
+          .exerciseId
+      ).toBe(frontSquat.id);
+    }
   });
 });
 

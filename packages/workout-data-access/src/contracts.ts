@@ -5,6 +5,8 @@ import {
   Exercise,
   ExerciseFilterCriteria,
   Mesocycle,
+  SetRowPatch,
+  SwapExerciseInSlotInput,
 } from '@monorepo/workout-domain';
 
 export interface ExerciseRepository {
@@ -34,4 +36,35 @@ export interface MesocycleRepository {
   findAll(options?: { readonly includeDeleted?: boolean }): Promise<Mesocycle[]>;
   findActive(): Promise<Mesocycle | null>;
   softDelete(id: string, deletedAt?: string): Promise<Mesocycle | null>;
+  startWorkout(
+    mesocycleId: string,
+    workoutId: string,
+    now?: string
+  ): Promise<Mesocycle>;
+  saveSetRow(
+    mesocycleId: string,
+    setRowId: string,
+    patch: SetRowPatch,
+    now?: string
+  ): Promise<Mesocycle>;
+  addSetRow(
+    mesocycleId: string,
+    exerciseSlotId: string,
+    now?: string
+  ): Promise<Mesocycle>;
+  removeSetRow(
+    mesocycleId: string,
+    exerciseSlotId: string,
+    setRowId: string,
+    now?: string
+  ): Promise<Mesocycle>;
+  swapExerciseSlot(
+    mesocycleId: string,
+    input: SwapExerciseInSlotInput
+  ): Promise<Mesocycle>;
+  completeWorkout(
+    mesocycleId: string,
+    workoutId: string,
+    now?: string
+  ): Promise<Mesocycle>;
 }

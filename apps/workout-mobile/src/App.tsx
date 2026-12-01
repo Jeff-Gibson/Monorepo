@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
+  addSetRowToSlot,
   autoFillExerciseSlots,
   CreateCustomExerciseInput,
   createMaterializedMesocycle,
@@ -9,11 +10,15 @@ import {
   EquipmentProfile,
   EquipmentType,
   Exercise,
+  ExerciseSwapScope,
+  extractSeededPrescriptionsFromMesocycles,
   filterExercises,
+  finishWorkout,
   generateDraftWorkoutSchedule,
   getDefaultMusclePriorities,
   getMesocycleMatrixSummary,
   getPrebuiltSplitTemplate,
+  getTodayWorkoutContext,
   getWeek1TargetDirectSets,
   LoadUnit,
   Mesocycle,
@@ -25,7 +30,12 @@ import {
   PREBUILT_SPLIT_TEMPLATES,
   PrebuiltTemplateId,
   PrimaryMuscleGroup,
+  removeSetRowFromSlot,
   SecondaryMuscleGroup,
+  SetRowPatch,
+  startWorkout,
+  swapExerciseInSlot,
+  updateSetRow,
   validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 import {
@@ -586,6 +596,12 @@ export function MesocyclesScreen({
   const handleCreateMesocycle = async () => {
     try {
       setBuilderError(null);
+      const priorMesocycles = mesocycleRepository
+        ? await mesocycleRepository.findAll()
+        : [];
+      const seededPrescriptionsByExerciseId =
+        extractSeededPrescriptionsFromMesocycles(priorMesocycles);
+
       const materialized = createMaterializedMesocycle({
         name: mesoName,
         workoutsPerWeek,
@@ -597,6 +613,7 @@ export function MesocyclesScreen({
         draftWorkouts,
         exercises,
         equipmentProfile: equipmentProfile ?? undefined,
+        seededPrescriptionsByExerciseId,
       });
 
       const saved = mesocycleRepository
@@ -993,6 +1010,554 @@ export function MesocyclesScreen({
   );
 }
 
+export interface TodayScreenProps {
+  readonly exerciseRepository: ExerciseRepository;
+  readonly equipmentProfileRepository: EquipmentProfileRepository;
+  readonly mesocycleRepository?: MesocycleRepository;
+  readonly onOpenMesocycles?: () => void;
+}
+
+export function TodayScreen({
+  exerciseRepository,
+  equipmentProfileRepository,
+  mesocycleRepository,
+  onOpenMesocycles,
+}: TodayScreenProps): React.ReactElement {
+  const [activeMesocycle, setActiveMesocycle] = useState<Mesocycle | null>(
+    null
+  );
+  const [priorMesocycles, setPriorMesocycles] = useState<Mesocycle[]>([]);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [equipmentProfile, setEquipmentProfile] =
+    useState<EquipmentProfile | null>(null);
+
+  // Swap modal state
+  const [swapSlotId, setSwapSlotId] = useState<string | null>(null);
+  const [swapMuscleGroup, setSwapMuscleGroup] =
+    useState<PrimaryMuscleGroup>('Chest');
+  const [swapExerciseId, setSwapExerciseId] = useState<string>('');
+  const [swapScope, setSwapScope] =
+    useState<ExerciseSwapScope>('todayOnly');
+
+  const loadTodayData = useCallback(async () => {
+    const [catalog, profile, active, allMesos] = await Promise.all([
+      exerciseRepository.listAll(),
+      equipmentProfileRepository.getActiveProfile(),
+      mesocycleRepository
+        ? mesocycleRepository.findActive()
+        : Promise.resolve(null),
+      mesocycleRepository
+        ? mesocycleRepository.findAll()
+        : Promise.resolve([]),
+    ]);
+    setExercises(catalog);
+    setEquipmentProfile(profile);
+    setActiveMesocycle(active);
+    setPriorMesocycles(
+      allMesos.filter((m) => !active || m.id !== active.id)
+    );
+  }, [equipmentProfileRepository, exerciseRepository, mesocycleRepository]);
+
+  useEffect(() => {
+    void loadTodayData();
+  }, [loadTodayData]);
+
+  if (!activeMesocycle) {
+    return (
+      <section data-testid="today-screen">
+        <header>
+          <h1>Today&apos;s Session</h1>
+          <p>No active Mesocycle scheduled.</p>
+        </header>
+        {onOpenMesocycles && (
+          <button
+            type="button"
+            data-testid="today-open-meso-builder"
+            onClick={onOpenMesocycles}
+          >
+            Build a Mesocycle
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  const todayContext = getTodayWorkoutContext(
+    activeMesocycle,
+    exercises,
+    priorMesocycles
+  );
+
+  if (!todayContext) {
+    return (
+      <section data-testid="today-screen">
+        <header>
+          <h1>{activeMesocycle.name}</h1>
+          <p>All scheduled Workouts in this Mesocycle are Completed!</p>
+        </header>
+      </section>
+    );
+  }
+
+  const { mesocycle, microcycle, workout, totalSets, estimatedMinutes, slots } =
+    todayContext;
+
+  const handleStartWorkout = async () => {
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.startWorkout(mesocycle.id, workout.id)
+      : startWorkout(mesocycle, workout.id);
+    setActiveMesocycle(updated);
+  };
+
+  const handleUpdateSetRow = async (setRowId: string, patch: SetRowPatch) => {
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.saveSetRow(mesocycle.id, setRowId, patch)
+      : updateSetRow(mesocycle, setRowId, patch);
+    setActiveMesocycle(updated);
+  };
+
+  const handleAddSetRow = async (exerciseSlotId: string) => {
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.addSetRow(mesocycle.id, exerciseSlotId)
+      : addSetRowToSlot(mesocycle, exerciseSlotId);
+    setActiveMesocycle(updated);
+  };
+
+  const handleRemoveSetRow = async (
+    exerciseSlotId: string,
+    setRowId: string
+  ) => {
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.removeSetRow(
+          mesocycle.id,
+          exerciseSlotId,
+          setRowId
+        )
+      : removeSetRowFromSlot(mesocycle, exerciseSlotId, setRowId);
+    setActiveMesocycle(updated);
+  };
+
+  const handleOpenSwapModal = (
+    slotId: string,
+    muscleGroup: PrimaryMuscleGroup,
+    currentExerciseId: string
+  ) => {
+    const candidates = filterExercises(exercises, {
+      primaryMuscleGroup: muscleGroup,
+      equipmentProfile: equipmentProfile ?? undefined,
+    }).filter((ex) => ex.id !== currentExerciseId);
+
+    setSwapSlotId(slotId);
+    setSwapMuscleGroup(muscleGroup);
+    setSwapExerciseId(candidates[0]?.id ?? currentExerciseId);
+    setSwapScope('todayOnly');
+  };
+
+  const handleConfirmSwapExercise = async () => {
+    if (!swapSlotId || !swapExerciseId) {
+      return;
+    }
+
+    const seededMap = extractSeededPrescriptionsFromMesocycles([
+      mesocycle,
+      ...priorMesocycles,
+    ]);
+    const historicalSeed = seededMap[swapExerciseId];
+
+    const swapInput = {
+      workoutId: workout.id,
+      exerciseSlotId: swapSlotId,
+      newExerciseId: swapExerciseId,
+      scope: swapScope,
+      historicalSeed,
+    };
+
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.swapExerciseSlot(mesocycle.id, swapInput)
+      : swapExerciseInSlot(mesocycle, swapInput);
+
+    setActiveMesocycle(updated);
+    setSwapSlotId(null);
+  };
+
+  const handleFinishWorkout = async () => {
+    const updated = mesocycleRepository
+      ? await mesocycleRepository.completeWorkout(mesocycle.id, workout.id)
+      : finishWorkout(mesocycle, workout.id);
+    setActiveMesocycle(updated);
+  };
+
+  const uniqueMuscleGroups = Array.from(
+    new Set(
+      slots.map(
+        (s) => s.exercise?.primaryMuscleGroup ?? s.slot.muscleGroup
+      )
+    )
+  );
+
+  // Screen 1: Today Dashboard View (when today's scheduled Workout is Planned)
+  if (workout.status === 'Planned') {
+    return (
+      <section data-testid="today-screen">
+        <header>
+          <div>
+            <h1>Today&apos;s Session</h1>
+            <p>{mesocycle.name}</p>
+          </div>
+          <span data-testid="today-rir-badge">
+            Week {microcycle.weekNumber} / {mesocycle.microcycleCount} •{' '}
+            {microcycle.isDeload
+              ? `Deload (${microcycle.targetRir} RIR)`
+              : `${microcycle.targetRir} RIR`}
+          </span>
+        </header>
+
+        {/* Active Mesocycle Context Banner */}
+        <section
+          aria-label="Active Mesocycle Context"
+          data-testid="today-meso-banner"
+        >
+          <div>
+            <span>
+              DAY {workout.dayNumber} OF {mesocycle.workoutsPerWeek} •{' '}
+              {workout.label.toUpperCase()}
+            </span>
+            <span>
+              ~{estimatedMinutes} min • {totalSets} Sets
+            </span>
+          </div>
+          <div>
+            Target Effort: Leave {microcycle.targetRir} Rep
+            {microcycle.targetRir === 1 ? '' : 's'} in Reserve (
+            {microcycle.targetRir} RIR)
+          </div>
+          <div>
+            {uniqueMuscleGroups.map((muscle) => (
+              <span key={muscle}>
+                {muscle} • {mesocycle.musclePriorities[muscle]}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        <h2>Prescribed Exercise Order ({slots.length})</h2>
+
+        <ul aria-label="Prescribed Exercise Slots">
+          {slots.map((item, idx) => {
+            const exerciseName = item.exercise?.name ?? 'Assigned Exercise';
+            const primaryMuscle =
+              item.exercise?.primaryMuscleGroup ?? item.slot.muscleGroup;
+            const equipmentType = item.exercise?.equipmentType ?? 'Barbell';
+
+            return (
+              <li
+                key={item.slot.id}
+                data-testid={`today-preview-slot-${idx + 1}`}
+              >
+                <div>
+                  <div>
+                    <span>{primaryMuscle}</span>
+                    <span>{equipmentType}</span>
+                  </div>
+                  <h3>
+                    {idx + 1}. {exerciseName}
+                  </h3>
+                  <span>{item.setCount} Sets</span>
+                </div>
+                <div data-testid={`today-preview-prescription-${idx + 1}`}>
+                  {item.isUnseeded ? (
+                    <span>
+                      Target: {item.prescription.targetRir} RIR — Unseeded (log
+                      Set 1 to establish working weight)
+                    </span>
+                  ) : (
+                    <span>
+                      Prescription:{' '}
+                      <strong>
+                        {item.prescription.targetLoad} {mesocycle.loadUnit} ×{' '}
+                        {item.prescription.targetReps} reps
+                      </strong>{' '}
+                      @ {item.prescription.targetRir} RIR
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        <button
+          type="button"
+          data-testid="start-workout-btn"
+          onClick={() => void handleStartWorkout()}
+        >
+          ▶ START WORKOUT SESSION
+        </button>
+      </section>
+    );
+  }
+
+  // Screen 2: Active Workout Logger View (when Workout is InProgress)
+  const swapCandidates = filterExercises(exercises, {
+    primaryMuscleGroup: swapMuscleGroup,
+    equipmentProfile: equipmentProfile ?? undefined,
+  });
+
+  return (
+    <section data-testid="active-workout-logger">
+      <header>
+        <div>
+          <h1>
+            Day {workout.dayNumber}: {workout.label}
+          </h1>
+          <p>
+            {mesocycle.name} • Week {microcycle.weekNumber} /{' '}
+            {mesocycle.microcycleCount} • Target: {microcycle.targetRir} RIR
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="finish-workout-btn"
+          onClick={() => void handleFinishWorkout()}
+        >
+          Finish Workout
+        </button>
+      </header>
+
+      {swapSlotId && (
+        <section
+          aria-label="Swap Exercise Modal"
+          data-testid="swap-exercise-modal"
+        >
+          <h2>Swap Exercise ({swapMuscleGroup})</h2>
+          <div>
+            <label>
+              Replacement Exercise
+              <select
+                aria-label="Replacement Exercise"
+                value={swapExerciseId}
+                onChange={(e) => setSwapExerciseId(e.target.value)}
+              >
+                {swapCandidates.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.name} ({ex.equipmentType})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div>
+            <span>Swap Scope</span>
+            <div>
+              <button
+                type="button"
+                data-testid="swap-scope-today"
+                aria-pressed={swapScope === 'todayOnly'}
+                onClick={() => setSwapScope('todayOnly')}
+              >
+                Today&apos;s Workout Only
+              </button>
+              <button
+                type="button"
+                data-testid="swap-scope-remaining"
+                aria-pressed={swapScope === 'remainingMicrocycles'}
+                onClick={() => setSwapScope('remainingMicrocycles')}
+              >
+                All Remaining Weeks
+              </button>
+            </div>
+          </div>
+          <div>
+            <button
+              type="button"
+              data-testid="confirm-swap-exercise-btn"
+              onClick={() => void handleConfirmSwapExercise()}
+            >
+              Confirm Swap
+            </button>
+            <button
+              type="button"
+              onClick={() => setSwapSlotId(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
+      {slots.map((item, slotIdx) => {
+        const exerciseName = item.exercise?.name ?? 'Assigned Exercise';
+        const primaryMuscle =
+          item.exercise?.primaryMuscleGroup ?? item.slot.muscleGroup;
+        const equipmentType = item.exercise?.equipmentType ?? 'Barbell';
+        const minIncrement = item.exercise?.minLoadIncrement ?? 5;
+
+        return (
+          <article
+            key={item.slot.id}
+            data-testid={`active-slot-card-${slotIdx + 1}`}
+          >
+            <header>
+              <div>
+                <span>
+                  {primaryMuscle} • {item.musclePriority}
+                </span>
+                <span>Target: {item.prescription.targetRir} RIR</span>
+              </div>
+              <h2>{exerciseName}</h2>
+              <p>
+                {equipmentType} • Min step: {minIncrement} {mesocycle.loadUnit}
+              </p>
+              {item.previousPerformance && (
+                <p data-testid={`slot-${slotIdx + 1}-previous-summary`}>
+                  Last week (W{item.previousPerformance.weekNumber}):{' '}
+                  {item.previousPerformance.sets
+                    .map((s) => `${s.loggedLoad} × ${s.loggedReps}`)
+                    .join(', ')}
+                </p>
+              )}
+            </header>
+
+            <table>
+              <thead>
+                <tr>
+                  <th>SET</th>
+                  <th>PREVIOUS</th>
+                  <th>{mesocycle.loadUnit.toUpperCase()}</th>
+                  <th>REPS</th>
+                  <th>RIR</th>
+                  <th>DONE</th>
+                  <th>ACTION</th>
+                </tr>
+              </thead>
+              <tbody>
+                {item.setRows.map((setRow, rowIdx) => {
+                  const prevSet = item.previousPerformance?.sets[rowIdx];
+                  const prevDisplay = prevSet
+                    ? `${prevSet.loggedLoad} × ${prevSet.loggedReps}`
+                    : item.prescription.targetLoad !== null &&
+                      item.prescription.targetReps !== null
+                    ? `${item.prescription.targetLoad} × ${item.prescription.targetReps}`
+                    : '—';
+
+                  const loadDisplayValue =
+                    setRow.loggedLoad !== null
+                      ? String(setRow.loggedLoad)
+                      : setRow.prescription.targetLoad !== null
+                      ? String(setRow.prescription.targetLoad)
+                      : '';
+
+                  const repsDisplayValue =
+                    setRow.loggedReps !== null
+                      ? String(setRow.loggedReps)
+                      : setRow.prescription.targetReps !== null
+                      ? String(setRow.prescription.targetReps)
+                      : '';
+
+                  return (
+                    <tr
+                      key={setRow.id}
+                      data-testid={`slot-${slotIdx + 1}-set-${setRow.setNumber}`}
+                    >
+                      <td>{setRow.setNumber}</td>
+                      <td>{prevDisplay}</td>
+                      <td>
+                        <input
+                          type="number"
+                          aria-label={`Slot ${slotIdx + 1} Set ${setRow.setNumber} Load`}
+                          placeholder="—"
+                          value={loadDisplayValue}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const parsed = raw === '' ? null : Number(raw);
+                            void handleUpdateSetRow(setRow.id, {
+                              loggedLoad:
+                                parsed !== null && !Number.isNaN(parsed)
+                                  ? parsed
+                                  : null,
+                            });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          aria-label={`Slot ${slotIdx + 1} Set ${setRow.setNumber} Reps`}
+                          placeholder="—"
+                          value={repsDisplayValue}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const parsed = raw === '' ? null : Number(raw);
+                            void handleUpdateSetRow(setRow.id, {
+                              loggedReps:
+                                parsed !== null && !Number.isNaN(parsed)
+                                  ? parsed
+                                  : null,
+                            });
+                          }}
+                        />
+                      </td>
+                      <td>{setRow.prescription.targetRir}</td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Slot ${slotIdx + 1} Set ${setRow.setNumber} Done`}
+                          checked={setRow.completed}
+                          onChange={(e) =>
+                            void handleUpdateSetRow(setRow.id, {
+                              completed: e.target.checked,
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        {!setRow.completed && item.setRows.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Remove Slot ${slotIdx + 1} Set ${setRow.setNumber}`}
+                            onClick={() =>
+                              void handleRemoveSetRow(item.slot.id, setRow.id)
+                            }
+                          >
+                            Skip
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            <div>
+              <button
+                type="button"
+                data-testid={`add-set-slot-${slotIdx + 1}`}
+                onClick={() => void handleAddSetRow(item.slot.id)}
+              >
+                + Add Set
+              </button>
+              <button
+                type="button"
+                data-testid={`swap-exercise-slot-${slotIdx + 1}`}
+                onClick={() =>
+                  handleOpenSwapModal(
+                    item.slot.id,
+                    primaryMuscle,
+                    item.slot.exerciseId
+                  )
+                }
+              >
+                ⇄ Swap Exercise
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 export interface WorkoutAppShellProps {
   readonly exerciseRepository: ExerciseRepository;
   readonly equipmentProfileRepository: EquipmentProfileRepository;
@@ -1012,10 +1577,12 @@ export function WorkoutAppShell({
     <div data-testid="workout-app-shell">
       <main>
         {activeTab === 'Today' && (
-          <section data-testid="today-screen">
-            <h1>Today&apos;s Session</h1>
-            <p>Offline-first active Workout logger ready for Mesocycle schedule.</p>
-          </section>
+          <TodayScreen
+            exerciseRepository={exerciseRepository}
+            equipmentProfileRepository={equipmentProfileRepository}
+            mesocycleRepository={mesocycleRepository}
+            onOpenMesocycles={() => setActiveTab('Mesocycles')}
+          />
         )}
         {activeTab === 'Mesocycles' && (
           <MesocyclesScreen

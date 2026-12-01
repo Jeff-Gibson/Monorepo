@@ -985,3 +985,793 @@ export function getMesocycleMatrixSummary(
     weeklyDirectSetsByWeek,
   };
 }
+
+export interface ActiveOrNextWorkoutMatch {
+  readonly microcycle: Microcycle;
+  readonly workout: Workout;
+}
+
+export function findActiveOrNextWorkout(
+  mesocycle: Mesocycle
+): ActiveOrNextWorkoutMatch | null {
+  if (mesocycle.deletedAt !== null) {
+    return null;
+  }
+
+  const orderedMicrocycles = [...mesocycle.microcycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => a.weekNumber - b.weekNumber);
+
+  // First check if any workout is currently InProgress
+  for (const microcycle of orderedMicrocycles) {
+    const orderedWorkouts = [...microcycle.workouts]
+      .filter((w) => w.deletedAt === null)
+      .sort((a, b) => a.dayNumber - b.dayNumber);
+
+    for (const workout of orderedWorkouts) {
+      if (workout.status === 'InProgress') {
+        return { microcycle, workout };
+      }
+    }
+  }
+
+  // Otherwise return the first Planned workout in chronological order
+  for (const microcycle of orderedMicrocycles) {
+    const orderedWorkouts = [...microcycle.workouts]
+      .filter((w) => w.deletedAt === null)
+      .sort((a, b) => a.dayNumber - b.dayNumber);
+
+    for (const workout of orderedWorkouts) {
+      if (workout.status === 'Planned') {
+        return { microcycle, workout };
+      }
+    }
+  }
+
+  return null;
+}
+
+export interface PreviousLoggedSetSummary {
+  readonly setNumber: number;
+  readonly loggedLoad: number;
+  readonly loggedReps: number;
+}
+
+export interface PreviousExerciseSlotPerformance {
+  readonly weekNumber: number;
+  readonly sets: readonly PreviousLoggedSetSummary[];
+}
+
+export interface GetPreviousExerciseSlotPerformanceInput {
+  readonly weekNumber: number;
+  readonly dayNumber: number;
+  readonly orderIndex: number;
+  readonly exerciseId: string;
+}
+
+export function getPreviousExerciseSlotPerformance(
+  mesocycle: Mesocycle,
+  input: GetPreviousExerciseSlotPerformanceInput,
+  priorMesocycles: readonly Mesocycle[] = []
+): PreviousExerciseSlotPerformance | null {
+  const orderedMicrocycles = [...mesocycle.microcycles]
+    .filter(
+      (m) =>
+        m.deletedAt === null &&
+        !m.isDeload &&
+        m.weekNumber < input.weekNumber
+    )
+    .sort((a, b) => b.weekNumber - a.weekNumber);
+
+  for (const microcycle of orderedMicrocycles) {
+    const workout = microcycle.workouts.find(
+      (w) => w.deletedAt === null && w.dayNumber === input.dayNumber
+    );
+    if (!workout) {
+      continue;
+    }
+
+    const matchingSlot =
+      workout.exerciseSlots.find(
+        (s) =>
+          s.deletedAt === null &&
+          s.orderIndex === input.orderIndex &&
+          s.exerciseId === input.exerciseId
+      ) ??
+      workout.exerciseSlots.find(
+        (s) => s.deletedAt === null && s.exerciseId === input.exerciseId
+      );
+
+    if (!matchingSlot) {
+      continue;
+    }
+
+    const completedSets = matchingSlot.setRows
+      .filter(
+        (sr) =>
+          sr.deletedAt === null &&
+          sr.loggedLoad !== null &&
+          sr.loggedReps !== null
+      )
+      .sort((a, b) => a.setNumber - b.setNumber)
+      .map((sr) => ({
+        setNumber: sr.setNumber,
+        loggedLoad: sr.loggedLoad as number,
+        loggedReps: sr.loggedReps as number,
+      }));
+
+    if (completedSets.length > 0) {
+      return {
+        weekNumber: microcycle.weekNumber,
+        sets: completedSets,
+      };
+    }
+  }
+
+  // Fallback to most recent non-deload logged performance for this exercise in prior mesocycles
+  for (const priorMeso of priorMesocycles) {
+    if (priorMeso.deletedAt !== null) {
+      continue;
+    }
+    const priorMicros = [...priorMeso.microcycles]
+      .filter((m) => m.deletedAt === null && !m.isDeload)
+      .sort((a, b) => b.weekNumber - a.weekNumber);
+
+    for (const micro of priorMicros) {
+      for (const w of micro.workouts) {
+        if (w.deletedAt !== null) continue;
+        for (const slot of w.exerciseSlots) {
+          if (slot.deletedAt !== null || slot.exerciseId !== input.exerciseId) {
+            continue;
+          }
+          const completedSets = slot.setRows
+            .filter(
+              (sr) =>
+                sr.deletedAt === null &&
+                sr.loggedLoad !== null &&
+                sr.loggedReps !== null
+            )
+            .sort((a, b) => a.setNumber - b.setNumber)
+            .map((sr) => ({
+              setNumber: sr.setNumber,
+              loggedLoad: sr.loggedLoad as number,
+              loggedReps: sr.loggedReps as number,
+            }));
+
+          if (completedSets.length > 0) {
+            return {
+              weekNumber: micro.weekNumber,
+              sets: completedSets,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export interface TodayExerciseSlotContext {
+  readonly slot: ExerciseSlot;
+  readonly exercise: Exercise | null;
+  readonly musclePriority: MusclePriority;
+  readonly setRows: readonly SetRow[];
+  readonly setCount: number;
+  readonly prescription: Prescription;
+  readonly isUnseeded: boolean;
+  readonly previousPerformance: PreviousExerciseSlotPerformance | null;
+}
+
+export interface TodayWorkoutContext {
+  readonly mesocycle: Mesocycle;
+  readonly microcycle: Microcycle;
+  readonly workout: Workout;
+  readonly totalSets: number;
+  readonly estimatedMinutes: number;
+  readonly slots: readonly TodayExerciseSlotContext[];
+}
+
+export function getTodayWorkoutContext(
+  mesocycle: Mesocycle,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES,
+  priorMesocycles: readonly Mesocycle[] = []
+): TodayWorkoutContext | null {
+  const found = findActiveOrNextWorkout(mesocycle);
+  if (!found) {
+    return null;
+  }
+
+  const { microcycle, workout } = found;
+  const exerciseMap = new Map<string, Exercise>();
+  for (const ex of exercises) {
+    exerciseMap.set(ex.id, ex);
+  }
+
+  const activeSlots = [...workout.exerciseSlots]
+    .filter((s) => s.deletedAt === null)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  let totalSets = 0;
+
+  const slots: TodayExerciseSlotContext[] = activeSlots.map((slot) => {
+    const activeSetRows = [...slot.setRows]
+      .filter((sr) => sr.deletedAt === null)
+      .sort((a, b) => a.setNumber - b.setNumber);
+
+    totalSets += activeSetRows.length;
+
+    const firstRowPrescription: Prescription = activeSetRows[0]?.prescription ?? {
+      targetRir: microcycle.targetRir,
+      targetLoad: null,
+      targetReps: null,
+    };
+
+    const isUnseeded =
+      firstRowPrescription.targetLoad === null &&
+      firstRowPrescription.targetReps === null;
+
+    const exercise = exerciseMap.get(slot.exerciseId) ?? null;
+    const primaryMuscle = exercise?.primaryMuscleGroup ?? slot.muscleGroup;
+    const musclePriority =
+      mesocycle.musclePriorities[primaryMuscle] ?? 'Maintain';
+
+    const previousPerformance = getPreviousExerciseSlotPerformance(
+      mesocycle,
+      {
+        weekNumber: microcycle.weekNumber,
+        dayNumber: workout.dayNumber,
+        orderIndex: slot.orderIndex,
+        exerciseId: slot.exerciseId,
+      },
+      priorMesocycles
+    );
+
+    return {
+      slot,
+      exercise,
+      musclePriority,
+      setRows: activeSetRows,
+      setCount: activeSetRows.length,
+      prescription: firstRowPrescription,
+      isUnseeded,
+      previousPerformance,
+    };
+  });
+
+  return {
+    mesocycle,
+    microcycle,
+    workout,
+    totalSets,
+    estimatedMinutes: Math.max(20, totalSets * 4),
+    slots,
+  };
+}
+
+export function extractSeededPrescriptionsFromMesocycles(
+  priorMesocycles: readonly Mesocycle[]
+): Record<
+  string,
+  { readonly targetLoad: number | null; readonly targetReps: number | null }
+> {
+  const result: Record<
+    string,
+    { readonly targetLoad: number | null; readonly targetReps: number | null }
+  > = {};
+
+  const orderedMesos = [...priorMesocycles]
+    .filter((m) => m.deletedAt === null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  for (const meso of orderedMesos) {
+    const nonDeloadMicros = [...meso.microcycles]
+      .filter((m) => m.deletedAt === null && !m.isDeload)
+      .sort((a, b) => b.weekNumber - a.weekNumber);
+
+    for (const micro of nonDeloadMicros) {
+      const orderedWorkouts = [...micro.workouts]
+        .filter((w) => w.deletedAt === null)
+        .sort((a, b) => b.dayNumber - a.dayNumber);
+
+      for (const workout of orderedWorkouts) {
+        for (const slot of workout.exerciseSlots) {
+          if (slot.deletedAt !== null || result[slot.exerciseId]) {
+            continue;
+          }
+
+          const firstLoggedSet = [...slot.setRows]
+            .filter(
+              (sr) =>
+                sr.deletedAt === null &&
+                sr.loggedLoad !== null &&
+                sr.loggedReps !== null
+            )
+            .sort((a, b) => a.setNumber - b.setNumber)[0];
+
+          if (firstLoggedSet) {
+            result[slot.exerciseId] = {
+              targetLoad: firstLoggedSet.loggedLoad,
+              targetReps: firstLoggedSet.loggedReps,
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
+export function startWorkout(
+  mesocycle: Mesocycle,
+  workoutId: string,
+  now?: string
+): Mesocycle {
+  const timestamp = now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      const hasTarget = micro.workouts.some((w) => w.id === workoutId);
+      if (!hasTarget) {
+        return micro;
+      }
+
+      return {
+        ...micro,
+        updatedAt: timestamp,
+        workouts: micro.workouts.map((workout) => {
+          if (workout.id !== workoutId) {
+            return workout;
+          }
+          return {
+            ...workout,
+            status: 'InProgress',
+            updatedAt: timestamp,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+export function finishWorkout(
+  mesocycle: Mesocycle,
+  workoutId: string,
+  now?: string
+): Mesocycle {
+  const timestamp = now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      const hasTarget = micro.workouts.some((w) => w.id === workoutId);
+      if (!hasTarget) {
+        return micro;
+      }
+
+      return {
+        ...micro,
+        updatedAt: timestamp,
+        workouts: micro.workouts.map((workout) => {
+          if (workout.id !== workoutId) {
+            return workout;
+          }
+          return {
+            ...workout,
+            status: 'Completed',
+            completedAt: timestamp,
+            updatedAt: timestamp,
+          };
+        }),
+      };
+    }),
+  };
+}
+
+export interface SetRowPatch {
+  readonly loggedLoad?: number | null;
+  readonly loggedReps?: number | null;
+  readonly completed?: boolean;
+}
+
+export function updateSetRowInSlot(
+  slot: ExerciseSlot,
+  setRowId: string,
+  patch: SetRowPatch,
+  now?: string
+): ExerciseSlot {
+  const timestamp = now ?? new Date().toISOString();
+  const activeRows = [...slot.setRows]
+    .filter((sr) => sr.deletedAt === null)
+    .sort((a, b) => a.setNumber - b.setNumber);
+
+  const firstActiveId = activeRows[0]?.id;
+  const targetRow = slot.setRows.find((sr) => sr.id === setRowId);
+  if (!targetRow) {
+    return slot;
+  }
+
+  const nextLoad =
+    patch.loggedLoad !== undefined ? patch.loggedLoad : targetRow.loggedLoad;
+  const nextReps =
+    patch.loggedReps !== undefined ? patch.loggedReps : targetRow.loggedReps;
+  const nextCompleted =
+    patch.completed !== undefined ? patch.completed : targetRow.completed;
+
+  const isTargetFirstActive = targetRow.id === firstActiveId;
+  const isUnseededFirstRow =
+    targetRow.prescription.targetLoad === null &&
+    targetRow.prescription.targetReps === null;
+  const shouldCarryForward =
+    isTargetFirstActive &&
+    isUnseededFirstRow &&
+    nextLoad !== null &&
+    nextReps !== null;
+
+  const prevSet1Load = targetRow.loggedLoad;
+  const prevSet1Reps = targetRow.loggedReps;
+
+  const updatedRows = slot.setRows.map((sr) => {
+    if (sr.id === setRowId) {
+      const effectiveLoad =
+        nextLoad !== null ? nextLoad : sr.prescription.targetLoad;
+      const effectiveReps =
+        nextReps !== null ? nextReps : sr.prescription.targetReps;
+
+      return {
+        ...sr,
+        loggedLoad: patch.completed === true ? effectiveLoad : nextLoad,
+        loggedReps: patch.completed === true ? effectiveReps : nextReps,
+        completed: nextCompleted,
+        updatedAt: timestamp,
+      };
+    }
+
+    if (
+      shouldCarryForward &&
+      sr.deletedAt === null &&
+      !sr.completed &&
+      sr.prescription.targetLoad === null &&
+      sr.prescription.targetReps === null
+    ) {
+      const isUntouchedOrSynced =
+        (sr.loggedLoad === null && sr.loggedReps === null) ||
+        (sr.loggedLoad === prevSet1Load && sr.loggedReps === prevSet1Reps);
+
+      if (isUntouchedOrSynced) {
+        return {
+          ...sr,
+          loggedLoad: nextLoad,
+          loggedReps: nextReps,
+          updatedAt: timestamp,
+        };
+      }
+    }
+
+    return sr;
+  });
+
+  return {
+    ...slot,
+    setRows: updatedRows,
+    updatedAt: timestamp,
+  };
+}
+
+export function updateSetRow(
+  mesocycle: Mesocycle,
+  setRowId: string,
+  patch: SetRowPatch,
+  now?: string
+): Mesocycle {
+  const timestamp = now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      let microChanged = false;
+      const workouts = micro.workouts.map((workout) => {
+        let workoutChanged = false;
+        const exerciseSlots = workout.exerciseSlots.map((slot) => {
+          if (!slot.setRows.some((sr) => sr.id === setRowId)) {
+            return slot;
+          }
+          workoutChanged = true;
+          microChanged = true;
+          return updateSetRowInSlot(slot, setRowId, patch, timestamp);
+        });
+
+        return workoutChanged
+          ? { ...workout, exerciseSlots, updatedAt: timestamp }
+          : workout;
+      });
+
+      return microChanged
+        ? { ...micro, workouts, updatedAt: timestamp }
+        : micro;
+    }),
+  };
+}
+
+export const logSetRow = updateSetRow;
+export const updateSetRowInMesocycle = updateSetRow;
+
+export function addSetRowToSlot(
+  mesocycle: Mesocycle,
+  exerciseSlotId: string,
+  now?: string
+): Mesocycle {
+  const timestamp = now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      let microChanged = false;
+      const workouts = micro.workouts.map((workout) => {
+        let workoutChanged = false;
+        const exerciseSlots = workout.exerciseSlots.map((slot) => {
+          if (slot.id !== exerciseSlotId) {
+            return slot;
+          }
+          workoutChanged = true;
+          microChanged = true;
+
+          const activeRows = [...slot.setRows]
+            .filter((sr) => sr.deletedAt === null)
+            .sort((a, b) => a.setNumber - b.setNumber);
+
+          const lastActiveRow = activeRows[activeRows.length - 1];
+          const nextSetNumber = activeRows.length + 1;
+
+          const basePrescription: Prescription = lastActiveRow?.prescription ?? {
+            targetRir: micro.targetRir,
+            targetLoad: null,
+            targetReps: null,
+          };
+
+          const latestLoggedRow = [...activeRows]
+            .reverse()
+            .find((sr) => sr.loggedLoad !== null || sr.loggedReps !== null);
+
+          const defaultLoad =
+            latestLoggedRow?.loggedLoad ?? basePrescription.targetLoad ?? null;
+          const defaultReps =
+            latestLoggedRow?.loggedReps ?? basePrescription.targetReps ?? null;
+
+          const newRow: SetRow = {
+            id: generateUuidV4(),
+            exerciseSlotId: slot.id,
+            setNumber: nextSetNumber,
+            prescription: { ...basePrescription },
+            loggedLoad: defaultLoad,
+            loggedReps: defaultReps,
+            completed: false,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            deletedAt: null,
+          };
+
+          return {
+            ...slot,
+            setRows: [...slot.setRows, newRow],
+            updatedAt: timestamp,
+          };
+        });
+
+        return workoutChanged
+          ? { ...workout, exerciseSlots, updatedAt: timestamp }
+          : workout;
+      });
+
+      return microChanged
+        ? { ...micro, workouts, updatedAt: timestamp }
+        : micro;
+    }),
+  };
+}
+
+export function removeSetRowFromSlot(
+  mesocycle: Mesocycle,
+  exerciseSlotId: string,
+  setRowId: string,
+  now?: string
+): Mesocycle {
+  const timestamp = now ?? new Date().toISOString();
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      let microChanged = false;
+      const workouts = micro.workouts.map((workout) => {
+        let workoutChanged = false;
+        const exerciseSlots = workout.exerciseSlots.map((slot) => {
+          if (slot.id !== exerciseSlotId) {
+            return slot;
+          }
+
+          const activeRows = slot.setRows.filter((sr) => sr.deletedAt === null);
+          const targetRow = activeRows.find((sr) => sr.id === setRowId);
+          if (!targetRow || activeRows.length <= 1) {
+            return slot;
+          }
+
+          workoutChanged = true;
+          microChanged = true;
+
+          let nextSetNumber = 1;
+          const nextRows = slot.setRows.map((sr) => {
+            if (sr.id === setRowId) {
+              return {
+                ...sr,
+                deletedAt: timestamp,
+                updatedAt: timestamp,
+              };
+            }
+            if (sr.deletedAt !== null) {
+              return sr;
+            }
+            const renumbered = {
+              ...sr,
+              setNumber: nextSetNumber,
+              updatedAt: timestamp,
+            };
+            nextSetNumber += 1;
+            return renumbered;
+          });
+
+          return {
+            ...slot,
+            setRows: nextRows,
+            updatedAt: timestamp,
+          };
+        });
+
+        return workoutChanged
+          ? { ...workout, exerciseSlots, updatedAt: timestamp }
+          : workout;
+      });
+
+      return microChanged
+        ? { ...micro, workouts, updatedAt: timestamp }
+        : micro;
+    }),
+  };
+}
+
+export type ExerciseSwapScope = 'todayOnly' | 'remainingMicrocycles';
+
+export interface SwapExerciseInSlotInput {
+  readonly workoutId: string;
+  readonly exerciseSlotId: string;
+  readonly newExerciseId: string;
+  readonly scope: ExerciseSwapScope;
+  readonly historicalSeed?: {
+    readonly targetLoad: number | null;
+    readonly targetReps: number | null;
+  };
+  readonly now?: string;
+}
+
+export function swapExerciseInSlot(
+  mesocycle: Mesocycle,
+  input: SwapExerciseInSlotInput
+): Mesocycle {
+  const timestamp = input.now ?? new Date().toISOString();
+
+  let targetWeekNumber: number | null = null;
+  let targetDayNumber: number | null = null;
+  let targetOrderIndex: number | null = null;
+
+  for (const micro of mesocycle.microcycles) {
+    for (const workout of micro.workouts) {
+      if (workout.id === input.workoutId) {
+        const slot = workout.exerciseSlots.find(
+          (s) => s.id === input.exerciseSlotId
+        );
+        if (slot) {
+          targetWeekNumber = micro.weekNumber;
+          targetDayNumber = workout.dayNumber;
+          targetOrderIndex = slot.orderIndex;
+        }
+      }
+    }
+  }
+
+  if (
+    targetWeekNumber === null ||
+    targetDayNumber === null ||
+    targetOrderIndex === null
+  ) {
+    return mesocycle;
+  }
+
+  const seedLoad = input.historicalSeed?.targetLoad ?? null;
+  const seedReps = input.historicalSeed?.targetReps ?? null;
+
+  const mutateSlotForNewExercise = (slot: ExerciseSlot): ExerciseSlot => ({
+    ...slot,
+    exerciseId: input.newExerciseId,
+    updatedAt: timestamp,
+    setRows: slot.setRows.map((sr) => {
+      if (sr.deletedAt !== null) {
+        return sr;
+      }
+      return {
+        ...sr,
+        prescription: {
+          targetRir: sr.prescription.targetRir,
+          targetLoad: seedLoad,
+          targetReps: seedReps,
+        },
+        loggedLoad: null,
+        loggedReps: null,
+        completed: false,
+        updatedAt: timestamp,
+      };
+    }),
+  });
+
+  return {
+    ...mesocycle,
+    updatedAt: timestamp,
+    microcycles: mesocycle.microcycles.map((micro) => {
+      if (input.scope === 'todayOnly' && micro.weekNumber !== targetWeekNumber) {
+        return micro;
+      }
+      if (
+        input.scope === 'remainingMicrocycles' &&
+        micro.weekNumber < targetWeekNumber!
+      ) {
+        return micro;
+      }
+
+      let microChanged = false;
+      const workouts = micro.workouts.map((workout) => {
+        if (input.scope === 'todayOnly') {
+          if (workout.id !== input.workoutId) {
+            return workout;
+          }
+        } else {
+          if (
+            workout.dayNumber !== targetDayNumber ||
+            workout.status === 'Completed'
+          ) {
+            return workout;
+          }
+        }
+
+        let workoutChanged = false;
+        const exerciseSlots = workout.exerciseSlots.map((slot) => {
+          const isMatch =
+            input.scope === 'todayOnly'
+              ? slot.id === input.exerciseSlotId
+              : slot.id === input.exerciseSlotId ||
+                slot.orderIndex === targetOrderIndex;
+
+          if (!isMatch || slot.deletedAt !== null) {
+            return slot;
+          }
+
+          workoutChanged = true;
+          microChanged = true;
+          return mutateSlotForNewExercise(slot);
+        });
+
+        return workoutChanged
+          ? { ...workout, exerciseSlots, updatedAt: timestamp }
+          : workout;
+      });
+
+      return microChanged
+        ? { ...micro, workouts, updatedAt: timestamp }
+        : micro;
+    }),
+  };
+}
