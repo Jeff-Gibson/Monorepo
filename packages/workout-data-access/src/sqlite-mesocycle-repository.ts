@@ -2,8 +2,6 @@ import {
   addSetRowToSlot,
   applySorenessSetReduction,
   ApplySorenessSetReductionInput,
-  EquipmentType,
-  Exercise,
   ExerciseBiofeedback,
   ExerciseSlot,
   finishWorkout,
@@ -21,7 +19,6 @@ import {
   removeSetRowFromSlot,
   rolloverMesocycle,
   RolloverMesocycleOptions,
-  SecondaryMuscleGroup,
   SetRow,
   SetRowPatch,
   SorenessRating,
@@ -36,6 +33,7 @@ import {
 } from '@monorepo/workout-domain';
 import { MesocycleRepository } from './contracts';
 import { WorkoutDatabase } from './sqlite-database';
+import { queryActiveExercises } from './sqlite-exercise-repository';
 
 interface MesocycleRow {
   id: string;
@@ -462,7 +460,7 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     input: ApplySorenessSetReductionInput
   ): Promise<Mesocycle> {
     const existing = await this.requireMesocycle(mesocycleId);
-    const exercises = input.exercises ?? this.loadExercisesCatalog();
+    const exercises = input.exercises ?? queryActiveExercises(this.db);
     const updated = applySorenessSetReduction(existing, {
       ...input,
       exercises,
@@ -475,44 +473,12 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     input: SubmitPostExerciseBiofeedbackInput
   ): Promise<Mesocycle> {
     const existing = await this.requireMesocycle(mesocycleId);
-    const exercises = input.exercises ?? this.loadExercisesCatalog();
+    const exercises = input.exercises ?? queryActiveExercises(this.db);
     const updated = submitPostExerciseBiofeedback(existing, {
       ...input,
       exercises,
     });
     return this.save(updated);
-  }
-
-  private loadExercisesCatalog(): Exercise[] {
-    const rows = this.db.sqlite
-      .prepare('SELECT * FROM exercises WHERE deleted_at IS NULL')
-      .all() as unknown as {
-      id: string;
-      name: string;
-      primary_muscle_group: string;
-      secondary_muscle_groups_json: string;
-      equipment_type: string;
-      min_load_increment: number;
-      is_custom: number;
-      created_at: string;
-      updated_at: string;
-      deleted_at: string | null;
-    }[];
-
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      primaryMuscleGroup: row.primary_muscle_group as PrimaryMuscleGroup,
-      secondaryMuscleGroups: JSON.parse(
-        row.secondary_muscle_groups_json
-      ) as SecondaryMuscleGroup[],
-      equipmentType: row.equipment_type as EquipmentType,
-      minLoadIncrement: Number(row.min_load_increment),
-      isCustom: Boolean(row.is_custom),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      deletedAt: row.deleted_at ?? null,
-    }));
   }
 
   async completeWorkout(
@@ -534,7 +500,7 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     const priorMesocycles =
       options?.priorMesocycles ??
       allMesocycles.filter((m) => m.id !== sourceMesocycleId);
-    const exercises = options?.exercises ?? this.loadExercisesCatalog();
+    const exercises = options?.exercises ?? queryActiveExercises(this.db);
 
     const result = rolloverMesocycle(sourceMesocycle, {
       ...options,

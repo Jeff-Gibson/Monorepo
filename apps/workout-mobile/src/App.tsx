@@ -9,7 +9,7 @@ import {
   CreateCustomExerciseInput,
   createMaterializedMesocycle,
   DEFAULT_VOLUME_LANDMARKS,
-  DraftWorkoutDay,
+  DraftScheduledWorkout,
   EQUIPMENT_TYPES,
   EquipmentProfile,
   EquipmentType,
@@ -547,7 +547,7 @@ export function MesocyclesScreen({
     useState<EquipmentProfile | null>(null);
 
   // Step 1 state
-  const [mesoName, setMesoName] = useState<string>('Upper / Lower Block #1');
+  const [mesoName, setMesoName] = useState<string>('Upper / Lower Mesocycle #1');
   const [startMethod, setStartMethod] =
     useState<MesocycleStartMethod>('PrebuiltTemplate');
   const [templateId, setTemplateId] =
@@ -565,8 +565,11 @@ export function MesocyclesScreen({
   >(() => getPrebuiltSplitTemplate('UpperLower').defaultMusclePriorities);
 
   // Step 3 state
-  const [draftWorkouts, setDraftWorkouts] = useState<DraftWorkoutDay[]>([]);
+  const [draftWorkouts, setDraftWorkouts] = useState<DraftScheduledWorkout[]>([]);
   const [builderError, setBuilderError] = useState<string | null>(null);
+  const [selectedMatrixWeekNumber, setSelectedMatrixWeekNumber] = useState<
+    number | null
+  >(null);
 
   const loadInitialData = useCallback(async () => {
     const [catalog, profile, existingActive, allSaved] = await Promise.all([
@@ -602,7 +605,7 @@ export function MesocyclesScreen({
     const tpl = getPrebuiltSplitTemplate(nextTemplateId);
     setWorkoutsPerWeek(tpl.recommendedWorkoutsPerWeek);
     setMusclePriorities({ ...tpl.defaultMusclePriorities });
-    setMesoName(`${tpl.name} Hypertrophy Block`);
+    setMesoName(`${tpl.name} Hypertrophy Mesocycle`);
   };
 
   const handleSetMusclePriority = (
@@ -749,6 +752,11 @@ export function MesocyclesScreen({
   if (!isBuilderOpen && activeMesocycle) {
     const summary = getMesocycleMatrixSummary(activeMesocycle, exercises);
     const week1DirectSets = summary.weeklyDirectSetsByWeek[1] ?? {};
+    const resolvedMatrixWeekNumber =
+      selectedMatrixWeekNumber ?? summary.nextWorkout?.weekNumber ?? 1;
+    const selectedWeekDirectSets =
+      summary.weeklyDirectSetsByWeek[resolvedMatrixWeekNumber] ??
+      week1DirectSets;
 
     return (
       <section data-testid="mesocycles-screen">
@@ -785,7 +793,7 @@ export function MesocyclesScreen({
           <table>
             <thead>
               <tr>
-                <th>Workout Day</th>
+                <th>Workout</th>
                 {summary.headers.map((header) => (
                   <th key={header.weekNumber}>
                     W{header.weekNumber} •{' '}
@@ -825,15 +833,51 @@ export function MesocyclesScreen({
           aria-label="Weekly Direct Sets per Primary Muscle Group"
           data-testid="weekly-direct-sets-summary"
         >
-          <h2>Week 1 Direct Sets per Primary Muscle Group</h2>
+          <div>
+            <h2>
+              Week {resolvedMatrixWeekNumber} Direct Sets per Primary Muscle
+              Group
+            </h2>
+            <nav
+              aria-label="Matrix Microcycle Week Selector"
+              data-testid="matrix-week-selector"
+            >
+              {summary.headers.map((header) => (
+                <button
+                  key={header.weekNumber}
+                  type="button"
+                  data-testid={`matrix-select-week-${header.weekNumber}`}
+                  aria-pressed={resolvedMatrixWeekNumber === header.weekNumber}
+                  onClick={() => setSelectedMatrixWeekNumber(header.weekNumber)}
+                >
+                  W{header.weekNumber}
+                  {header.isDeload ? ' (Deload)' : ''}
+                </button>
+              ))}
+            </nav>
+          </div>
           <ul>
-            {MUSCLE_GROUPS.map((muscle) => (
-              <li key={muscle}>
-                <strong>{muscle}</strong> (
-                {activeMesocycle.musclePriorities[muscle]}):{' '}
-                <span>{week1DirectSets[muscle] ?? 0} direct sets/wk</span>
-              </li>
-            ))}
+            {MUSCLE_GROUPS.map((muscle) => {
+              const weekSets = selectedWeekDirectSets[muscle] ?? 0;
+              const baseSets = week1DirectSets[muscle] ?? 0;
+              const delta = weekSets - baseSets;
+              return (
+                <li
+                  key={muscle}
+                  data-testid={`matrix-direct-sets-${muscle}`}
+                >
+                  <strong>{muscle}</strong> (
+                  {activeMesocycle.musclePriorities[muscle]}):{' '}
+                  <span>{weekSets} direct sets/wk</span>
+                  {resolvedMatrixWeekNumber !== 1 && (
+                    <span data-testid={`matrix-direct-sets-delta-${muscle}`}>
+                      {' '}
+                      ({delta > 0 ? `+${delta}` : delta} vs W1)
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       </section>
@@ -1249,7 +1293,7 @@ export function TodayScreen({
     return (
       <section data-testid="today-screen">
         <header>
-          <h1>Today&apos;s Session</h1>
+          <h1>Today&apos;s Workout</h1>
           <p>No active Mesocycle scheduled.</p>
         </header>
         {onOpenMesocycles && (
@@ -1429,7 +1473,7 @@ export function TodayScreen({
 
     setSwapSlotId(slotId);
     setSwapMuscleGroup(muscleGroup);
-    setSwapExerciseId(candidates[0]?.id ?? currentExerciseId);
+    setSwapExerciseId(candidates[0]?.id ?? '');
     setSwapScope('todayOnly');
   };
 
@@ -1481,7 +1525,7 @@ export function TodayScreen({
       <section data-testid="today-screen">
         <header>
           <div>
-            <h1>Today&apos;s Session</h1>
+            <h1>Today&apos;s Workout</h1>
             <p>{mesocycle.name}</p>
           </div>
           <span data-testid="today-rir-badge">
@@ -1571,17 +1615,24 @@ export function TodayScreen({
           data-testid="start-workout-btn"
           onClick={() => void handleStartWorkout()}
         >
-          ▶ START WORKOUT SESSION
+          ▶ START WORKOUT
         </button>
       </section>
     );
   }
 
   // Screen 2: Active Workout Logger View (when Workout is InProgress)
+  const swapTargetSlot = swapSlotId
+    ? workout.exerciseSlots.find((s) => s.id === swapSlotId) ?? null
+    : null;
   const swapCandidates = filterExercises(exercises, {
     primaryMuscleGroup: swapMuscleGroup,
     equipmentProfile: equipmentProfile ?? undefined,
   });
+  const isConfirmSwapDisabled =
+    !swapExerciseId ||
+    !swapTargetSlot ||
+    swapExerciseId === swapTargetSlot.exerciseId;
 
   const activeBiofeedbackSlotContext = biofeedbackSlotId
     ? slots.find((s) => s.slot.id === biofeedbackSlotId) ?? null
@@ -1866,6 +1917,7 @@ export function TodayScreen({
             <button
               type="button"
               data-testid="confirm-swap-exercise-btn"
+              disabled={isConfirmSwapDisabled}
               onClick={() => void handleConfirmSwapExercise()}
             >
               Confirm Swap
@@ -2424,7 +2476,7 @@ export function ProgressScreen({
       >
         <h2>Mesocycle Rollover Carryover Ready</h2>
         <p>
-          Starting the next training block will automatically carry forward your
+          Starting the next Mesocycle will automatically carry forward your
           most recent non-deload working weights and reps into Week 1
           Prescriptions adjusted back to 3 RIR.
         </p>

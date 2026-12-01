@@ -22,6 +22,12 @@
       "options": {
         "command": "tsc --noEmit -p apps/workout-mobile/tsconfig.json"
       }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node tools/check-module-boundaries.mts workout-mobile"
+      }
     }
   }
 }

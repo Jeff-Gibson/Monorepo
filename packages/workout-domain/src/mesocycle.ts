@@ -147,7 +147,7 @@ export interface Mesocycle {
   readonly deletedAt: string | null;
 }
 
-export interface PrebuiltSplitDayTemplate {
+export interface PrebuiltSplitWorkoutBlueprint {
   readonly label: string;
   readonly focusMuscles: readonly MuscleGroup[];
 }
@@ -158,8 +158,8 @@ export interface PrebuiltSplitTemplate {
   readonly description: string;
   readonly recommendedWorkoutsPerWeek: number;
   readonly defaultMusclePriorities: Readonly<Record<MuscleGroup, MusclePriority>>;
-  readonly dayTemplatesByFrequency: Readonly<
-    Record<number, readonly PrebuiltSplitDayTemplate[]>
+  readonly workoutBlueprintsByFrequency: Readonly<
+    Record<number, readonly PrebuiltSplitWorkoutBlueprint[]>
   >;
 }
 
@@ -280,7 +280,7 @@ export const PREBUILT_SPLIT_TEMPLATES: readonly PrebuiltSplitTemplate[] = [
       'Side Delts': 'Grow',
       Glutes: 'Grow',
     }),
-    dayTemplatesByFrequency: {
+    workoutBlueprintsByFrequency: {
       2: [
         { label: 'Full Body A', focusMuscles: [...MUSCLE_GROUPS] },
         { label: 'Full Body B', focusMuscles: [...MUSCLE_GROUPS] },
@@ -326,7 +326,7 @@ export const PREBUILT_SPLIT_TEMPLATES: readonly PrebuiltSplitTemplate[] = [
       Back: 'Grow',
       Hamstrings: 'Grow',
     }),
-    dayTemplatesByFrequency: {
+    workoutBlueprintsByFrequency: {
       2: [
         { label: 'Upper Body A', focusMuscles: UPPER_MUSCLES },
         { label: 'Lower Body A', focusMuscles: LOWER_MUSCLES },
@@ -373,7 +373,7 @@ export const PREBUILT_SPLIT_TEMPLATES: readonly PrebuiltSplitTemplate[] = [
       'Side Delts': 'Grow',
       Triceps: 'Grow',
     }),
-    dayTemplatesByFrequency: {
+    workoutBlueprintsByFrequency: {
       2: [
         {
           label: 'Upper Push / Pull',
@@ -500,7 +500,7 @@ export interface DraftExerciseSlot {
   readonly deloadSetCount: number;
 }
 
-export interface DraftWorkoutDay {
+export interface DraftScheduledWorkout {
   readonly dayNumber: number;
   readonly label: string;
   readonly slots: readonly DraftExerciseSlot[];
@@ -514,10 +514,10 @@ export interface GenerateDraftScheduleInput {
   readonly volumeLandmarks?: Readonly<Record<MuscleGroup, VolumeLandmarks>>;
 }
 
-function getSplitDayTemplates(
+function getSplitWorkoutBlueprints(
   workoutsPerWeek: number,
   templateId?: PrebuiltTemplateId | null
-): readonly PrebuiltSplitDayTemplate[] {
+): readonly PrebuiltSplitWorkoutBlueprint[] {
   const resolvedId: PrebuiltTemplateId =
     templateId ??
     (workoutsPerWeek <= 3
@@ -527,14 +527,14 @@ function getSplitDayTemplates(
       : 'PushPullLegs');
   const template = getPrebuiltSplitTemplate(resolvedId);
   return (
-    template.dayTemplatesByFrequency[workoutsPerWeek] ??
-    template.dayTemplatesByFrequency[4]
+    template.workoutBlueprintsByFrequency[workoutsPerWeek] ??
+    template.workoutBlueprintsByFrequency[4]
   );
 }
 
 export function generateDraftWorkoutSchedule(
   input: GenerateDraftScheduleInput
-): DraftWorkoutDay[] {
+): DraftScheduledWorkout[] {
   if (
     !Number.isInteger(input.workoutsPerWeek) ||
     input.workoutsPerWeek < 2 ||
@@ -544,15 +544,15 @@ export function generateDraftWorkoutSchedule(
   }
 
   const landmarksMap = input.volumeLandmarks ?? DEFAULT_VOLUME_LANDMARKS;
-  const dayTemplates = getSplitDayTemplates(
+  const workoutBlueprints = getSplitWorkoutBlueprints(
     input.workoutsPerWeek,
     input.templateId
   );
 
-  const daySlots: {
+  const workoutSlots: {
     muscleGroup: PrimaryMuscleGroup;
     week1SetCount: number;
-  }[][] = dayTemplates.map(() => []);
+  }[][] = workoutBlueprints.map(() => []);
 
   for (const muscle of MUSCLE_GROUPS) {
     const priority = input.musclePriorities[muscle] ?? 'Maintain';
@@ -561,22 +561,22 @@ export function generateDraftWorkoutSchedule(
       continue;
     }
 
-    const eligibleDayIndices: number[] = [];
-    dayTemplates.forEach((dt, idx) => {
-      if (dt.focusMuscles.includes(muscle)) {
-        eligibleDayIndices.push(idx);
+    const eligibleWorkoutIndices: number[] = [];
+    workoutBlueprints.forEach((bp, idx) => {
+      if (bp.focusMuscles.includes(muscle)) {
+        eligibleWorkoutIndices.push(idx);
       }
     });
-    if (eligibleDayIndices.length === 0) {
-      dayTemplates.forEach((_, idx) => eligibleDayIndices.push(idx));
+    if (eligibleWorkoutIndices.length === 0) {
+      workoutBlueprints.forEach((_, idx) => eligibleWorkoutIndices.push(idx));
     }
 
     const desiredSlotCount = Math.min(
       targetSets,
       targetSets >= 8
-        ? Math.min(Math.max(2, eligibleDayIndices.length), 3)
+        ? Math.min(Math.max(2, eligibleWorkoutIndices.length), 3)
         : targetSets >= 4
-        ? Math.min(2, eligibleDayIndices.length)
+        ? Math.min(2, eligibleWorkoutIndices.length)
         : 1
     );
 
@@ -585,18 +585,18 @@ export function generateDraftWorkoutSchedule(
 
     for (let s = 0; s < desiredSlotCount; s++) {
       const setCount = baseSets + (s < remainder ? 1 : 0);
-      const dayIdx = eligibleDayIndices[s % eligibleDayIndices.length];
-      daySlots[dayIdx].push({
+      const workoutIdx = eligibleWorkoutIndices[s % eligibleWorkoutIndices.length];
+      workoutSlots[workoutIdx].push({
         muscleGroup: muscle,
         week1SetCount: setCount,
       });
     }
   }
 
-  return dayTemplates.map((dt, dayIndex) => {
-    const slotsForDay = daySlots[dayIndex];
-    const draftSlots: DraftExerciseSlot[] = slotsForDay.map((slot, idx) => ({
-      id: `draft-day-${dayIndex + 1}-slot-${idx + 1}`,
+  return workoutBlueprints.map((bp, workoutIndex) => {
+    const slotsForWorkout = workoutSlots[workoutIndex];
+    const draftSlots: DraftExerciseSlot[] = slotsForWorkout.map((slot, idx) => ({
+      id: `draft-workout-${workoutIndex + 1}-slot-${idx + 1}`,
       orderIndex: idx + 1,
       muscleGroup: slot.muscleGroup,
       exerciseId: null,
@@ -605,8 +605,8 @@ export function generateDraftWorkoutSchedule(
     }));
 
     return {
-      dayNumber: dayIndex + 1,
-      label: dt.label,
+      dayNumber: workoutIndex + 1,
+      label: bp.label,
       slots: draftSlots,
     };
   });
@@ -618,32 +618,25 @@ export interface AutoFillExerciseSlotsOptions {
 }
 
 export function autoFillExerciseSlots(
-  draftDays: readonly DraftWorkoutDay[],
+  draftWorkouts: readonly DraftScheduledWorkout[],
   options: AutoFillExerciseSlotsOptions = {}
-): DraftWorkoutDay[] {
+): DraftScheduledWorkout[] {
   const catalog = options.exercises ?? SEEDED_EXERCISES;
   const muscleUsageCounter = new Map<PrimaryMuscleGroup, number>();
 
-  return draftDays.map((day) => {
-    const usedIdsInDay = new Set<string>();
+  return draftWorkouts.map((workout) => {
+    const usedIdsInWorkout = new Set<string>();
 
-    const filledSlots = day.slots.map((slot) => {
+    const filledSlots = workout.slots.map((slot) => {
       const candidates = filterExercises(catalog, {
         primaryMuscleGroup: slot.muscleGroup,
         equipmentProfile: options.equipmentProfile,
       });
 
       if (candidates.length === 0) {
-        const fallbackCandidates = filterExercises(catalog, {
-          primaryMuscleGroup: slot.muscleGroup,
-        });
-        const fallbackId = fallbackCandidates[0]?.id ?? null;
-        if (fallbackId) {
-          usedIdsInDay.add(fallbackId);
-        }
         return {
           ...slot,
-          exerciseId: fallbackId,
+          exerciseId: null,
         };
       }
 
@@ -652,7 +645,7 @@ export function autoFillExerciseSlots(
 
       for (let offset = 0; offset < candidates.length; offset++) {
         const candidate = candidates[(startCursor + offset) % candidates.length];
-        if (!usedIdsInDay.has(candidate.id)) {
+        if (!usedIdsInWorkout.has(candidate.id)) {
           chosen = candidate;
           muscleUsageCounter.set(slot.muscleGroup, startCursor + offset + 1);
           break;
@@ -664,7 +657,7 @@ export function autoFillExerciseSlots(
         muscleUsageCounter.set(slot.muscleGroup, startCursor + 1);
       }
 
-      usedIdsInDay.add(chosen.id);
+      usedIdsInWorkout.add(chosen.id);
 
       return {
         ...slot,
@@ -673,7 +666,7 @@ export function autoFillExerciseSlots(
     });
 
     return {
-      ...day,
+      ...workout,
       slots: filledSlots,
     };
   });
@@ -689,7 +682,7 @@ export interface CreateMaterializedMesocycleInput {
   readonly templateId?: PrebuiltTemplateId | null;
   readonly sourceMesocycleId?: string | null;
   readonly musclePriorities: Readonly<Record<MuscleGroup, MusclePriority>>;
-  readonly draftWorkouts?: readonly DraftWorkoutDay[];
+  readonly draftWorkouts?: readonly DraftScheduledWorkout[];
   readonly exercises?: readonly Exercise[];
   readonly equipmentProfile?: EquipmentProfile;
   readonly seededPrescriptionsByExerciseId?: Readonly<
@@ -1628,6 +1621,33 @@ export function addSetRowToSlot(
   };
 }
 
+function softDeleteSetRowAndRenumber(
+  setRows: readonly SetRow[],
+  targetSetRowId: string,
+  timestamp: string
+): SetRow[] {
+  let nextSetNumber = 1;
+  return setRows.map((sr) => {
+    if (sr.id === targetSetRowId) {
+      return {
+        ...sr,
+        deletedAt: timestamp,
+        updatedAt: timestamp,
+      };
+    }
+    if (sr.deletedAt !== null) {
+      return sr;
+    }
+    const renumbered: SetRow = {
+      ...sr,
+      setNumber: nextSetNumber,
+      updatedAt: timestamp,
+    };
+    nextSetNumber += 1;
+    return renumbered;
+  });
+}
+
 export function removeSetRowFromSlot(
   mesocycle: Mesocycle,
   exerciseSlotId: string,
@@ -1657,30 +1677,13 @@ export function removeSetRowFromSlot(
           workoutChanged = true;
           microChanged = true;
 
-          let nextSetNumber = 1;
-          const nextRows = slot.setRows.map((sr) => {
-            if (sr.id === setRowId) {
-              return {
-                ...sr,
-                deletedAt: timestamp,
-                updatedAt: timestamp,
-              };
-            }
-            if (sr.deletedAt !== null) {
-              return sr;
-            }
-            const renumbered = {
-              ...sr,
-              setNumber: nextSetNumber,
-              updatedAt: timestamp,
-            };
-            nextSetNumber += 1;
-            return renumbered;
-          });
-
           return {
             ...slot,
-            setRows: nextRows,
+            setRows: softDeleteSetRowAndRenumber(
+              slot.setRows,
+              setRowId,
+              timestamp
+            ),
             updatedAt: timestamp,
           };
         });
@@ -1711,38 +1714,54 @@ export interface SwapExerciseInSlotInput {
   readonly now?: string;
 }
 
+export interface ExerciseSlotLookupContext {
+  readonly microcycle: Microcycle;
+  readonly workout: Workout;
+  readonly slot: ExerciseSlot;
+}
+
+export function findExerciseSlotContext(
+  mesocycle: Mesocycle,
+  workoutId: string,
+  exerciseSlotId: string
+): ExerciseSlotLookupContext | null {
+  for (const microcycle of mesocycle.microcycles) {
+    if (microcycle.deletedAt !== null) {
+      continue;
+    }
+    for (const workout of microcycle.workouts) {
+      if (workout.deletedAt !== null || workout.id !== workoutId) {
+        continue;
+      }
+      const slot = workout.exerciseSlots.find(
+        (s) => s.deletedAt === null && s.id === exerciseSlotId
+      );
+      if (slot) {
+        return { microcycle, workout, slot };
+      }
+    }
+  }
+  return null;
+}
+
 export function swapExerciseInSlot(
   mesocycle: Mesocycle,
   input: SwapExerciseInSlotInput
 ): Mesocycle {
   const timestamp = input.now ?? new Date().toISOString();
+  const context = findExerciseSlotContext(
+    mesocycle,
+    input.workoutId,
+    input.exerciseSlotId
+  );
 
-  let targetWeekNumber: number | null = null;
-  let targetDayNumber: number | null = null;
-  let targetOrderIndex: number | null = null;
-
-  for (const micro of mesocycle.microcycles) {
-    for (const workout of micro.workouts) {
-      if (workout.id === input.workoutId) {
-        const slot = workout.exerciseSlots.find(
-          (s) => s.id === input.exerciseSlotId
-        );
-        if (slot) {
-          targetWeekNumber = micro.weekNumber;
-          targetDayNumber = workout.dayNumber;
-          targetOrderIndex = slot.orderIndex;
-        }
-      }
-    }
-  }
-
-  if (
-    targetWeekNumber === null ||
-    targetDayNumber === null ||
-    targetOrderIndex === null
-  ) {
+  if (!context || input.newExerciseId === context.slot.exerciseId) {
     return mesocycle;
   }
+
+  const targetWeekNumber = context.microcycle.weekNumber;
+  const targetDayNumber = context.workout.dayNumber;
+  const targetOrderIndex = context.slot.orderIndex;
 
   const seedLoad = input.historicalSeed?.targetLoad ?? null;
   const seedReps = input.historicalSeed?.targetReps ?? null;
@@ -2001,30 +2020,13 @@ export function applySorenessSetReduction(
             }
 
             workoutChanged = true;
-            let nextSetNumber = 1;
-            const nextRows = slot.setRows.map((sr) => {
-              if (sr.id === lastUncompletedRow.id) {
-                return {
-                  ...sr,
-                  deletedAt: timestamp,
-                  updatedAt: timestamp,
-                };
-              }
-              if (sr.deletedAt !== null) {
-                return sr;
-              }
-              const renumbered = {
-                ...sr,
-                setNumber: nextSetNumber,
-                updatedAt: timestamp,
-              };
-              nextSetNumber += 1;
-              return renumbered;
-            });
-
             return {
               ...slot,
-              setRows: nextRows,
+              setRows: softDeleteSetRowAndRenumber(
+                slot.setRows,
+                lastUncompletedRow.id,
+                timestamp
+              ),
               updatedAt: timestamp,
             };
           });
@@ -2390,38 +2392,27 @@ export function previewNextWeekAutoregulation(
   input: SubmitPostExerciseBiofeedbackInput
 ): AutoregulationForecast | null {
   const catalog = input.exercises ?? SEEDED_EXERCISES;
+  const context = findExerciseSlotContext(
+    mesocycle,
+    input.workoutId,
+    input.exerciseSlotId
+  );
 
-  let currentMicro: Microcycle | null = null;
-  let currentWorkout: Workout | null = null;
-  let currentSlot: ExerciseSlot | null = null;
-
-  for (const micro of mesocycle.microcycles) {
-    if (micro.deletedAt !== null) continue;
-    for (const workout of micro.workouts) {
-      if (workout.deletedAt !== null || workout.id !== input.workoutId) {
-        continue;
-      }
-      const slot = workout.exerciseSlots.find(
-        (s) => s.deletedAt === null && s.id === input.exerciseSlotId
-      );
-      if (slot) {
-        currentMicro = micro;
-        currentWorkout = workout;
-        currentSlot = slot;
-        break;
-      }
-    }
-  }
-
-  if (!currentMicro || !currentWorkout || !currentSlot) {
+  if (!context) {
     return null;
   }
+
+  const {
+    microcycle: currentMicro,
+    workout: currentWorkout,
+    slot: currentSlot,
+  } = context;
 
   const nextMicro =
     mesocycle.microcycles.find(
       (m) =>
         m.deletedAt === null &&
-        m.weekNumber === currentMicro!.weekNumber + 1
+        m.weekNumber === currentMicro.weekNumber + 1
     ) ?? null;
 
   const nextWeekNumber = nextMicro
@@ -2433,7 +2424,7 @@ export function previewNextWeekAutoregulation(
     : currentMicro.targetRir;
 
   const exercise =
-    catalog.find((ex) => ex.id === currentSlot!.exerciseId) ?? null;
+    catalog.find((ex) => ex.id === currentSlot.exerciseId) ?? null;
   const primaryMuscle =
     exercise?.primaryMuscleGroup ?? currentSlot.muscleGroup;
   const minLoadIncrement = exercise?.minLoadIncrement ?? 5;
@@ -2529,43 +2520,20 @@ export function submitPostExerciseBiofeedback(
   input: SubmitPostExerciseBiofeedbackInput
 ): Mesocycle {
   const timestamp = input.now ?? new Date().toISOString();
+  const context = findExerciseSlotContext(
+    mesocycle,
+    input.workoutId,
+    input.exerciseSlotId
+  );
   const forecast = previewNextWeekAutoregulation(mesocycle, input);
-  if (!forecast) {
+  if (!context || !forecast) {
     return mesocycle;
   }
 
-  let currentWeekNumber: number | null = null;
-  let currentDayNumber: number | null = null;
-  let currentOrderIndex: number | null = null;
-  let currentExerciseId: string | null = null;
-
-  for (const micro of mesocycle.microcycles) {
-    if (micro.deletedAt !== null) continue;
-    for (const workout of micro.workouts) {
-      if (workout.deletedAt !== null || workout.id !== input.workoutId) {
-        continue;
-      }
-      const slot = workout.exerciseSlots.find(
-        (s) => s.deletedAt === null && s.id === input.exerciseSlotId
-      );
-      if (slot) {
-        currentWeekNumber = micro.weekNumber;
-        currentDayNumber = workout.dayNumber;
-        currentOrderIndex = slot.orderIndex;
-        currentExerciseId = slot.exerciseId;
-        break;
-      }
-    }
-  }
-
-  if (
-    currentWeekNumber === null ||
-    currentDayNumber === null ||
-    currentOrderIndex === null ||
-    currentExerciseId === null
-  ) {
-    return mesocycle;
-  }
+  const currentWeekNumber = context.microcycle.weekNumber;
+  const currentDayNumber = context.workout.dayNumber;
+  const currentOrderIndex = context.slot.orderIndex;
+  const currentExerciseId = context.slot.exerciseId;
 
   return {
     ...mesocycle,
@@ -3155,23 +3123,12 @@ export interface MuscleGroupBiofeedbackTrendItem {
   readonly averageJointPain: number | null;
 }
 
-export interface ExerciseBiofeedbackTrendItem {
-  readonly exerciseId: string;
-  readonly exerciseName: string;
-  readonly primaryMuscleGroup: PrimaryMuscleGroup;
-  readonly sampleCount: number;
-  readonly averageJointPain: number | null;
-  readonly averagePump: number | null;
-  readonly averageWorkload: number | null;
-}
-
 export interface MesocycleBiofeedbackTrendsReport {
   readonly mesocycleId: string;
   readonly items: readonly MuscleGroupBiofeedbackTrendItem[];
   readonly byMuscleGroup: Readonly<
     Record<MuscleGroup, MuscleGroupBiofeedbackTrendItem>
   >;
-  readonly byExercise: readonly ExerciseBiofeedbackTrendItem[];
 }
 
 export function calculateBiofeedbackTrends(
@@ -3199,18 +3156,6 @@ export function calculateBiofeedbackTrends(
     };
   }
 
-  const exerciseBioSums = new Map<
-    string,
-    {
-      exerciseName: string;
-      primaryMuscleGroup: PrimaryMuscleGroup;
-      jointPainSum: number;
-      pumpSum: number;
-      workloadSum: number;
-      count: number;
-    }
-  >();
-
   for (const micro of mesocycle.microcycles) {
     if (micro.deletedAt !== null) continue;
     for (const workout of micro.workouts) {
@@ -3232,26 +3177,11 @@ export function calculateBiofeedbackTrends(
         }
         const ex = exerciseMap.get(slot.exerciseId);
         const primaryMuscle = ex?.primaryMuscleGroup ?? slot.muscleGroup;
-        const exName = ex?.name ?? slot.exerciseId;
 
         muscleBioSums[primaryMuscle].jointPainSum += slot.biofeedback.jointPain;
         muscleBioSums[primaryMuscle].pumpSum += slot.biofeedback.pump;
         muscleBioSums[primaryMuscle].workloadSum += slot.biofeedback.workload;
         muscleBioSums[primaryMuscle].count += 1;
-
-        const existingEx = exerciseBioSums.get(slot.exerciseId) ?? {
-          exerciseName: exName,
-          primaryMuscleGroup: primaryMuscle,
-          jointPainSum: 0,
-          pumpSum: 0,
-          workloadSum: 0,
-          count: 0,
-        };
-        existingEx.jointPainSum += slot.biofeedback.jointPain;
-        existingEx.pumpSum += slot.biofeedback.pump;
-        existingEx.workloadSum += slot.biofeedback.workload;
-        existingEx.count += 1;
-        exerciseBioSums.set(slot.exerciseId, existingEx);
       }
     }
   }
@@ -3283,26 +3213,10 @@ export function calculateBiofeedbackTrends(
     byMuscleGroup[muscle] = item;
   }
 
-  const byExercise: ExerciseBiofeedbackTrendItem[] = Array.from(
-    exerciseBioSums.entries()
-  ).map(([exerciseId, acc]) => ({
-    exerciseId,
-    exerciseName: acc.exerciseName,
-    primaryMuscleGroup: acc.primaryMuscleGroup,
-    sampleCount: acc.count,
-    averageJointPain:
-      acc.count > 0 ? Number((acc.jointPainSum / acc.count).toFixed(2)) : null,
-    averagePump:
-      acc.count > 0 ? Number((acc.pumpSum / acc.count).toFixed(2)) : null,
-    averageWorkload:
-      acc.count > 0 ? Number((acc.workloadSum / acc.count).toFixed(2)) : null,
-  }));
-
   return {
     mesocycleId: mesocycle.id,
     items,
     byMuscleGroup,
-    byExercise,
   };
 }
 
@@ -3316,7 +3230,7 @@ export interface RolloverMesocycleOptions {
   readonly loadUnit?: LoadUnit;
   readonly templateId?: PrebuiltTemplateId | null;
   readonly musclePriorities?: Readonly<Record<MuscleGroup, MusclePriority>>;
-  readonly draftWorkouts?: readonly DraftWorkoutDay[];
+  readonly draftWorkouts?: readonly DraftScheduledWorkout[];
   readonly exercises?: readonly Exercise[];
   readonly equipmentProfile?: EquipmentProfile;
   readonly priorMesocycles?: readonly Mesocycle[];
@@ -3341,7 +3255,7 @@ export function extractClonedDraftScheduleFromMesocycle(
   volumeLandmarks: Readonly<
     Record<MuscleGroup, VolumeLandmarks>
   > = DEFAULT_VOLUME_LANDMARKS
-): DraftWorkoutDay[] {
+): DraftScheduledWorkout[] {
   const effectivePriorities =
     musclePriorities ?? sourceMesocycle.musclePriorities;
   const nonDeloadMicros = [...sourceMesocycle.microcycles]

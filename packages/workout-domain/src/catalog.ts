@@ -149,7 +149,7 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     minLoadIncrement: 2.5,
   },
 
-  // Quads (7)
+  // Quads (8)
   {
     name: 'High Bar Back Squat',
     primaryMuscleGroup: 'Quads',
@@ -198,6 +198,13 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     secondaryMuscleGroups: [],
     equipmentType: 'Bodyweight',
     minLoadIncrement: 2.5,
+  },
+  {
+    name: 'Cable Belt Squat',
+    primaryMuscleGroup: 'Quads',
+    secondaryMuscleGroups: ['Glutes'],
+    equipmentType: 'Cable',
+    minLoadIncrement: 5,
   },
 
   // Hamstrings (6)
@@ -288,7 +295,7 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     minLoadIncrement: 2.5,
   },
 
-  // Calves (5)
+  // Calves (7)
   {
     name: 'Standing Calf Raise',
     primaryMuscleGroup: 'Calves',
@@ -323,6 +330,20 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     secondaryMuscleGroups: [],
     equipmentType: 'Bodyweight',
     minLoadIncrement: 2.5,
+  },
+  {
+    name: 'Barbell Standing Calf Raise',
+    primaryMuscleGroup: 'Calves',
+    secondaryMuscleGroups: [],
+    equipmentType: 'Barbell',
+    minLoadIncrement: 5,
+  },
+  {
+    name: 'Cable Standing Calf Raise',
+    primaryMuscleGroup: 'Calves',
+    secondaryMuscleGroups: [],
+    equipmentType: 'Cable',
+    minLoadIncrement: 5,
   },
 
   // Front Delts (6)
@@ -369,7 +390,7 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     minLoadIncrement: 2.5,
   },
 
-  // Side Delts (6)
+  // Side Delts (7)
   {
     name: 'Bayesian Cable Lateral Raise',
     primaryMuscleGroup: 'Side Delts',
@@ -410,6 +431,13 @@ const RAW_SEED_EXERCISES: readonly RawSeedExercise[] = [
     primaryMuscleGroup: 'Side Delts',
     secondaryMuscleGroups: [],
     equipmentType: 'Dumbbell',
+    minLoadIncrement: 2.5,
+  },
+  {
+    name: 'Side Plank Hip Abduction / Bodyweight Lateral Raise',
+    primaryMuscleGroup: 'Side Delts',
+    secondaryMuscleGroups: ['Abs'],
+    equipmentType: 'Bodyweight',
     minLoadIncrement: 2.5,
   },
 

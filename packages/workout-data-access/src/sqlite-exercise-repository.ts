@@ -11,7 +11,7 @@ import {
 import { ExerciseRepository } from './contracts';
 import { WorkoutDatabase } from './sqlite-database';
 
-interface ExerciseRow {
+export interface ExerciseRow {
   id: string;
   name: string;
   primary_muscle_group: string;
@@ -24,7 +24,7 @@ interface ExerciseRow {
   deleted_at: string | null;
 }
 
-function mapRowToExercise(row: ExerciseRow): Exercise {
+export function mapRowToExercise(row: ExerciseRow): Exercise {
   return {
     id: row.id,
     name: row.name,
@@ -41,16 +41,25 @@ function mapRowToExercise(row: ExerciseRow): Exercise {
   };
 }
 
+export function queryActiveExercises(db: WorkoutDatabase): Exercise[] {
+  const rows = db.sqlite
+    .prepare('SELECT * FROM exercises WHERE deleted_at IS NULL ORDER BY rowid ASC')
+    .all() as unknown as ExerciseRow[];
+  return rows.map(mapRowToExercise);
+}
+
 export class SqliteExerciseRepository implements ExerciseRepository {
   constructor(private readonly db: WorkoutDatabase) {}
 
   async listAll(options?: {
     readonly includeDeleted?: boolean;
   }): Promise<Exercise[]> {
-    const sql = options?.includeDeleted
-      ? 'SELECT * FROM exercises ORDER BY rowid ASC'
-      : 'SELECT * FROM exercises WHERE deleted_at IS NULL ORDER BY rowid ASC';
-    const rows = this.db.sqlite.prepare(sql).all() as unknown as ExerciseRow[];
+    if (!options?.includeDeleted) {
+      return queryActiveExercises(this.db);
+    }
+    const rows = this.db.sqlite
+      .prepare('SELECT * FROM exercises ORDER BY rowid ASC')
+      .all() as unknown as ExerciseRow[];
     return rows.map(mapRowToExercise);
   }
 

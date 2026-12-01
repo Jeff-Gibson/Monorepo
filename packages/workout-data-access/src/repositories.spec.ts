@@ -19,12 +19,12 @@ import {
 } from './index';
 
 describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
-  it('initializes ExerciseRepository with the 86 seeded Exercises in SQLite and queries by search, Primary Muscle Group, and Equipment Type', async () => {
+  it('initializes ExerciseRepository with the 90 seeded Exercises in SQLite and queries by search, Primary Muscle Group, and Equipment Type', async () => {
     const db = await createSqliteWorkoutDatabase(':memory:');
     const exerciseRepo = new SqliteExerciseRepository(db);
 
     const allExercises = await exerciseRepo.listAll();
-    expect(allExercises.length).toBe(86);
+    expect(allExercises.length).toBe(90);
 
     const chestCable = await exerciseRepo.query({
       primaryMuscleGroup: 'Chest',
@@ -90,12 +90,12 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     expect(afterDeleteActive).toBeNull();
 
     const activeList = await secondRepoInstance.listAll();
-    expect(activeList.length).toBe(86);
+    expect(activeList.length).toBe(90);
 
     const listIncludingDeleted = await secondRepoInstance.listAll({
       includeDeleted: true,
     });
-    expect(listIncludingDeleted.length).toBe(87);
+    expect(listIncludingDeleted.length).toBe(91);
     const deletedRecord = listIncludingDeleted.find(
       (ex) => ex.id === created.id
     );

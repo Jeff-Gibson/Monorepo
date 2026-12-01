@@ -117,7 +117,18 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
   });
 
   it('provides a seeded hypertrophy Exercise catalog covering all 14 Muscle Groups and 5 Equipment Types with UUIDv4 ids, sync timestamps, and no rep range tier', () => {
-    expect(SEEDED_EXERCISES.length).toBe(86);
+    expect(SEEDED_EXERCISES.length).toBe(90);
+
+    for (const muscleGroup of MUSCLE_GROUPS) {
+      for (const equipmentType of EQUIPMENT_TYPES) {
+        const pairMatches = SEEDED_EXERCISES.filter(
+          (ex) =>
+            ex.primaryMuscleGroup === muscleGroup &&
+            ex.equipmentType === equipmentType
+        );
+        expect(pairMatches.length).toBeGreaterThanOrEqual(1);
+      }
+    }
 
     const uuidV4Regex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -214,6 +225,7 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
       'Dumbbell Bulgarian Split Squat',
       'Barbell Front Squat',
       'Sissy Squat',
+      'Cable Belt Squat',
     ]);
 
     const homeGymProfile = createDefaultEquipmentProfile({
@@ -463,6 +475,50 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
         expect(['Barbell', 'Dumbbell', 'Bodyweight']).toContain(
           exercise?.equipmentType
         );
+      }
+    }
+
+    // Verify strict EquipmentProfile filtering in autoFillExerciseSlots:
+    // 1. Every single-equipment profile can auto-fill all 14 Muscle Groups from SEEDED_EXERCISES
+    for (const singleEquipment of EQUIPMENT_TYPES) {
+      const singleEqProfile = createDefaultEquipmentProfile({
+        availableEquipmentTypes: [singleEquipment],
+      });
+      const allGrowPriorities = getDefaultMusclePriorities('Grow');
+      const fullSchedule = generateDraftWorkoutSchedule({
+        workoutsPerWeek: 3,
+        startMethod: 'PrebuiltTemplate',
+        templateId: 'FullBody',
+        musclePriorities: allGrowPriorities,
+      });
+      const filledSingleEq = autoFillExerciseSlots(fullSchedule, {
+        exercises: SEEDED_EXERCISES,
+        equipmentProfile: singleEqProfile,
+      });
+      for (const workout of filledSingleEq) {
+        for (const slot of workout.slots) {
+          expect(slot.exerciseId).toBeTruthy();
+          const chosen = SEEDED_EXERCISES.find((e) => e.id === slot.exerciseId);
+          expect(chosen?.equipmentType).toBe(singleEquipment);
+        }
+      }
+    }
+
+    // 2. When a custom catalog has NO exercise matching the user's EquipmentProfile,
+    // autoFillExerciseSlots NEVER falls back to an excluded EquipmentType (leaves exerciseId null)
+    const barbellOnlyCatalog = SEEDED_EXERCISES.filter(
+      (ex) => ex.equipmentType === 'Barbell'
+    );
+    const cableOnlyProfile = createDefaultEquipmentProfile({
+      availableEquipmentTypes: ['Cable'],
+    });
+    const unmatchedFilled = autoFillExerciseSlots(draftSchedule, {
+      exercises: barbellOnlyCatalog,
+      equipmentProfile: cableOnlyProfile,
+    });
+    for (const workout of unmatchedFilled) {
+      for (const slot of workout.slots) {
+        expect(slot.exerciseId).toBeNull();
       }
     }
 
@@ -1149,6 +1205,24 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
     expect(activeRowsAfterRemove.map((r) => r.setNumber)).toEqual([1, 2]);
     const deletedRow = slotAfterRemove.setRows.find((r) => r.id === set2Id);
     expect(deletedRow?.deletedAt).toBe('2026-06-08T08:07:00.000Z');
+
+    // Same-exercise swap is a safe no-op that returns the mesocycle unchanged without resetting logged sets
+    const sameExerciseNoOp = swapExerciseInSlot(meso, {
+      workoutId: week2Day1.id,
+      exerciseSlotId: slotW2D1.id,
+      newExerciseId: squat.id,
+      scope: 'todayOnly',
+      now: '2026-06-08T08:09:00.000Z',
+    });
+    expect(sameExerciseNoOp).toBe(meso);
+    expect(
+      sameExerciseNoOp.microcycles[1].workouts[0].exerciseSlots[0].setRows[0]
+        .loggedLoad
+    ).toBe(225);
+    expect(
+      sameExerciseNoOp.microcycles[1].workouts[0].exerciseSlots[0].setRows[0]
+        .completed
+    ).toBe(true);
 
     // Swap Exercise in Week 2 Day 1 Slot 1 with scope: 'todayOnly' -> Hack Squat
     const mesoTodaySwap = swapExerciseInSlot(meso, {
@@ -2455,19 +2529,10 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       averageJointPain: null,
     });
 
-    // Per-Exercise biofeedback averages
-    const squatBio = trends.byExercise.find(
-      (e) => e.exerciseId === squat.id
+    // No unrequested per-exercise array on the biofeedback trends report
+    expect('byExercise' in (trends as unknown as Record<string, unknown>)).toBe(
+      false
     );
-    expect(squatBio).toMatchObject({
-      exerciseId: squat.id,
-      exerciseName: 'High Bar Back Squat',
-      primaryMuscleGroup: 'Quads',
-      sampleCount: 1,
-      averageJointPain: 0,
-      averagePump: 2,
-      averageWorkload: 2,
-    });
   });
 
   it('rolls over or clones a Mesocycle into a new training block that carries forward learned working weights and reps from the most recent non-deload working sets into Week 1 Prescriptions while resetting Week 1 set volume to Volume Landmarks and ignoring Deload reductions', () => {
