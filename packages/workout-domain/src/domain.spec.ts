@@ -8,6 +8,16 @@ import {
   createCustomExercise,
   createDefaultEquipmentProfile,
   toggleEquipmentTypeInProfile,
+  PREBUILT_SPLIT_TEMPLATES,
+  getDefaultMusclePriorities,
+  validateRecoveryBudget,
+  calculateRirSchedule,
+  getWeek1TargetDirectSets,
+  generateDraftWorkoutSchedule,
+  autoFillExerciseSlots,
+  createMaterializedMesocycle,
+  calculateWeeklyDirectSets,
+  getMesocycleMatrixSummary,
 } from './index';
 
 describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
@@ -256,5 +266,294 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
     ).toThrow(/minLoadIncrement must be greater than 0/i);
   });
 });
+
+describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialized Schedule Matrix', () => {
+  it('validates Recovery Budget across the 14 Muscle Groups and prevents emphasizing all muscles simultaneously', () => {
+    const allMaintain = getDefaultMusclePriorities('Maintain');
+    const maintainBudget = validateRecoveryBudget(allMaintain);
+    expect(maintainBudget).toEqual({
+      usedPoints: 14,
+      maxPoints: 22,
+      remainingPoints: 8,
+      isWithinBudget: true,
+      counts: {
+        Emphasize: 0,
+        Grow: 0,
+        Maintain: 14,
+      },
+    });
+
+    const balancedBuild = {
+      ...allMaintain,
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      'Side Delts': 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    } as const;
+    // 3 Emphasize (9) + 2 Grow (4) + 9 Maintain (9) = 22 pts
+    const balancedBudget = validateRecoveryBudget(balancedBuild);
+    expect(balancedBudget).toEqual({
+      usedPoints: 22,
+      maxPoints: 22,
+      remainingPoints: 0,
+      isWithinBudget: true,
+      counts: {
+        Emphasize: 3,
+        Grow: 2,
+        Maintain: 9,
+      },
+    });
+
+    const overAllocated = getDefaultMusclePriorities('Emphasize');
+    const overBudget = validateRecoveryBudget(overAllocated);
+    expect(overBudget).toEqual({
+      usedPoints: 42,
+      maxPoints: 22,
+      remainingPoints: -20,
+      isWithinBudget: false,
+      counts: {
+        Emphasize: 14,
+        Grow: 0,
+        Maintain: 0,
+      },
+    });
+
+    expect(PREBUILT_SPLIT_TEMPLATES.map((t) => t.id)).toEqual([
+      'FullBody',
+      'UpperLower',
+      'PushPullLegs',
+    ]);
+    for (const template of PREBUILT_SPLIT_TEMPLATES) {
+      const budget = validateRecoveryBudget(template.defaultMusclePriorities);
+      expect(budget.isWithinBudget).toBe(true);
+    }
+  });
+
+  it('schedules automatic RIR ramp across 4 to 8 Microcycles with the final week designated as a 4 RIR Deload', () => {
+    expect(calculateRirSchedule(4)).toEqual([
+      { weekNumber: 1, targetRir: 3, isDeload: false },
+      { weekNumber: 2, targetRir: 2, isDeload: false },
+      { weekNumber: 3, targetRir: 1, isDeload: false },
+      { weekNumber: 4, targetRir: 4, isDeload: true },
+    ]);
+
+    expect(calculateRirSchedule(5)).toEqual([
+      { weekNumber: 1, targetRir: 3, isDeload: false },
+      { weekNumber: 2, targetRir: 2, isDeload: false },
+      { weekNumber: 3, targetRir: 1, isDeload: false },
+      { weekNumber: 4, targetRir: 0, isDeload: false },
+      { weekNumber: 5, targetRir: 4, isDeload: true },
+    ]);
+
+    expect(calculateRirSchedule(6)).toEqual([
+      { weekNumber: 1, targetRir: 3, isDeload: false },
+      { weekNumber: 2, targetRir: 2, isDeload: false },
+      { weekNumber: 3, targetRir: 2, isDeload: false },
+      { weekNumber: 4, targetRir: 1, isDeload: false },
+      { weekNumber: 5, targetRir: 0, isDeload: false },
+      { weekNumber: 6, targetRir: 4, isDeload: true },
+    ]);
+
+    expect(calculateRirSchedule(8)).toEqual([
+      { weekNumber: 1, targetRir: 3, isDeload: false },
+      { weekNumber: 2, targetRir: 3, isDeload: false },
+      { weekNumber: 3, targetRir: 2, isDeload: false },
+      { weekNumber: 4, targetRir: 2, isDeload: false },
+      { weekNumber: 5, targetRir: 1, isDeload: false },
+      { weekNumber: 6, targetRir: 1, isDeload: false },
+      { weekNumber: 7, targetRir: 0, isDeload: false },
+      { weekNumber: 8, targetRir: 4, isDeload: true },
+    ]);
+
+    expect(() => calculateRirSchedule(3)).toThrow(/between 4 and 8/i);
+    expect(() => calculateRirSchedule(9)).toThrow(/between 4 and 8/i);
+  });
+
+  it('seeds Week 1 direct working set counts from Volume Landmarks (MV for Maintain, MEV for Grow/Emphasize), auto-fills slots by Equipment Profile, and materializes the full Mesocycle grid with 50% Deload sets and direct-set matrix summaries', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize', // MEV = 10
+      Quads: 'Emphasize', // MEV = 8
+      'Side Delts': 'Emphasize', // MEV = 10
+      Back: 'Grow', // MEV = 10
+      Hamstrings: 'Grow', // MEV = 6
+      Biceps: 'Maintain', // MV = 6
+      Triceps: 'Maintain', // MV = 6
+      Calves: 'Maintain', // MV = 6
+      'Rear Delts': 'Maintain', // MV = 4
+      Forearms: 'Maintain', // MV = 2
+      Glutes: 'Maintain', // MV = 0
+      'Front Delts': 'Maintain', // MV = 0
+      Traps: 'Maintain', // MV = 0
+      Abs: 'Maintain', // MV = 0
+    });
+
+    expect(getWeek1TargetDirectSets('Chest', priorities.Chest)).toBe(10);
+    expect(getWeek1TargetDirectSets('Quads', priorities.Quads)).toBe(8);
+    expect(getWeek1TargetDirectSets('Back', priorities.Back)).toBe(10);
+    expect(getWeek1TargetDirectSets('Hamstrings', priorities.Hamstrings)).toBe(6);
+    expect(getWeek1TargetDirectSets('Biceps', priorities.Biceps)).toBe(6);
+    expect(getWeek1TargetDirectSets('Glutes', priorities.Glutes)).toBe(0);
+
+    const restrictedProfile = createDefaultEquipmentProfile({
+      availableEquipmentTypes: ['Barbell', 'Dumbbell', 'Bodyweight'],
+      now: '2026-04-01T10:00:00.000Z',
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    expect(draftSchedule.length).toBe(4);
+    expect(draftSchedule.map((d) => d.label)).toEqual([
+      'Upper Body A',
+      'Lower Body A',
+      'Upper Body B',
+      'Lower Body B',
+    ]);
+
+    const autoFilledDays = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+      equipmentProfile: restrictedProfile,
+    });
+
+    for (const day of autoFilledDays) {
+      expect(day.slots.length).toBeGreaterThan(0);
+      for (const slot of day.slots) {
+        expect(slot.exerciseId).toBeTruthy();
+        const exercise = SEEDED_EXERCISES.find((e) => e.id === slot.exerciseId);
+        expect(exercise).toBeDefined();
+        expect(exercise?.primaryMuscleGroup).toBe(slot.muscleGroup);
+        expect(['Barbell', 'Dumbbell', 'Bodyweight']).toContain(
+          exercise?.equipmentType
+        );
+      }
+    }
+
+    const mesocycle = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #2',
+      workoutsPerWeek: 4,
+      microcycleCount: 5,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: autoFilledDays,
+      exercises: SEEDED_EXERCISES,
+      equipmentProfile: restrictedProfile,
+      now: '2026-04-01T12:00:00.000Z',
+    });
+
+    expect(mesocycle.name).toBe('Upper / Lower Block #2');
+    expect(mesocycle.workoutsPerWeek).toBe(4);
+    expect(mesocycle.microcycleCount).toBe(5);
+    expect(mesocycle.loadUnit).toBe('lbs');
+    expect(mesocycle.status).toBe('Active');
+    expect(mesocycle.microcycles.length).toBe(5);
+
+    // Verify RIR schedule on materialized microcycles
+    expect(
+      mesocycle.microcycles.map((m) => ({
+        weekNumber: m.weekNumber,
+        targetRir: m.targetRir,
+        isDeload: m.isDeload,
+      }))
+    ).toEqual([
+      { weekNumber: 1, targetRir: 3, isDeload: false },
+      { weekNumber: 2, targetRir: 2, isDeload: false },
+      { weekNumber: 3, targetRir: 1, isDeload: false },
+      { weekNumber: 4, targetRir: 0, isDeload: false },
+      { weekNumber: 5, targetRir: 4, isDeload: true },
+    ]);
+
+    // Verify Week 1 direct sets per Primary Muscle Group match Volume Landmarks (MV for Maintain, MEV for Grow/Emphasize)
+    // and Secondary Muscle Groups contribute 0 direct sets (e.g. Front Delts, Glutes, Traps, Abs all stay at 0 even though Incline Press / Squat hit them as secondary)
+    const week1DirectSets = calculateWeeklyDirectSets(
+      mesocycle.microcycles[0],
+      SEEDED_EXERCISES
+    );
+    expect(week1DirectSets).toEqual({
+      Chest: 10,
+      Back: 10,
+      Quads: 8,
+      Hamstrings: 6,
+      Glutes: 0,
+      Calves: 6,
+      'Front Delts': 0,
+      'Side Delts': 10,
+      'Rear Delts': 4,
+      Biceps: 6,
+      Triceps: 6,
+      Traps: 0,
+      Forearms: 2,
+      Abs: 0,
+    });
+
+    // Verify Week 1 unseeded SetRow prescriptions have targetRir = 3, targetLoad = null, targetReps = null
+    for (const workout of mesocycle.microcycles[0].workouts) {
+      expect(workout.status).toBe('Planned');
+      for (const slot of workout.exerciseSlots) {
+        for (const setRow of slot.setRows) {
+          expect(setRow.prescription).toEqual({
+            targetRir: 3,
+            targetLoad: null,
+            targetReps: null,
+          });
+          expect(setRow.loggedLoad).toBeNull();
+          expect(setRow.loggedReps).toBeNull();
+          expect(setRow.completed).toBe(false);
+        }
+      }
+    }
+
+    // Verify Week 5 Deload reduces working sets by ~50% per slot and prescribes 4 RIR
+    const week1TotalSets = mesocycle.microcycles[0].workouts.reduce(
+      (sum, w) =>
+        sum + w.exerciseSlots.reduce((s, slot) => s + slot.setRows.length, 0),
+      0
+    );
+    const deloadMicrocycle = mesocycle.microcycles[4];
+    expect(deloadMicrocycle.isDeload).toBe(true);
+    expect(deloadMicrocycle.targetRir).toBe(4);
+    const deloadTotalSets = deloadMicrocycle.workouts.reduce(
+      (sum, w) =>
+        sum + w.exerciseSlots.reduce((s, slot) => s + slot.setRows.length, 0),
+      0
+    );
+    expect(deloadTotalSets).toBeLessThanOrEqual(Math.ceil(week1TotalSets * 0.6));
+    expect(deloadTotalSets).toBeGreaterThanOrEqual(
+      Math.floor(week1TotalSets * 0.4)
+    );
+
+    for (const workout of deloadMicrocycle.workouts) {
+      for (const slot of workout.exerciseSlots) {
+        expect(slot.setRows.length).toBeGreaterThanOrEqual(1);
+        for (const setRow of slot.setRows) {
+          expect(setRow.prescription.targetRir).toBe(4);
+        }
+      }
+    }
+
+    // Verify Calendar Matrix Summary
+    const matrixSummary = getMesocycleMatrixSummary(
+      mesocycle,
+      SEEDED_EXERCISES
+    );
+    expect(matrixSummary.completionPercentage).toBe(0);
+    expect(matrixSummary.nextWorkout).toEqual({
+      workoutId: mesocycle.microcycles[0].workouts[0].id,
+      weekNumber: 1,
+      dayNumber: 1,
+    });
+    expect(matrixSummary.rows.length).toBe(4); // 4 days
+    expect(matrixSummary.rows[0].cells.length).toBe(5); // 5 weeks
+    expect(matrixSummary.rows[0].cells[0].isNext).toBe(true);
+    expect(matrixSummary.weeklyDirectSetsByWeek[1].Chest).toBe(10);
+    expect(matrixSummary.weeklyDirectSetsByWeek[1]['Front Delts']).toBe(0);
+  });
+});
+
 
 

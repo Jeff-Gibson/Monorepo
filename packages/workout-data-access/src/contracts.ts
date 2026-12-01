@@ -4,6 +4,7 @@ import {
   EquipmentType,
   Exercise,
   ExerciseFilterCriteria,
+  Mesocycle,
 } from '@monorepo/workout-domain';
 
 export interface ExerciseRepository {
@@ -23,7 +24,14 @@ export interface EquipmentProfileRepository {
   ): Promise<EquipmentProfile>;
 }
 
-// Placeholder interface seam for Slice 2 (MesocycleRepository per ADR-0001)
 export interface MesocycleRepository {
-  readonly _slice2Seam?: true;
+  save(mesocycle: Mesocycle): Promise<Mesocycle>;
+  create(mesocycle: Mesocycle): Promise<Mesocycle>;
+  findById(
+    id: string,
+    options?: { readonly includeDeleted?: boolean }
+  ): Promise<Mesocycle | null>;
+  findAll(options?: { readonly includeDeleted?: boolean }): Promise<Mesocycle[]>;
+  findActive(): Promise<Mesocycle | null>;
+  softDelete(id: string, deletedAt?: string): Promise<Mesocycle | null>;
 }

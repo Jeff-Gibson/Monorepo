@@ -1,18 +1,37 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
+  autoFillExerciseSlots,
   CreateCustomExerciseInput,
+  createMaterializedMesocycle,
   DEFAULT_VOLUME_LANDMARKS,
+  DraftWorkoutDay,
   EQUIPMENT_TYPES,
   EquipmentProfile,
   EquipmentType,
   Exercise,
+  filterExercises,
+  generateDraftWorkoutSchedule,
+  getDefaultMusclePriorities,
+  getMesocycleMatrixSummary,
+  getPrebuiltSplitTemplate,
+  getWeek1TargetDirectSets,
+  LoadUnit,
+  Mesocycle,
+  MesocycleStartMethod,
   MUSCLE_GROUPS,
+  MUSCLE_PRIORITIES,
+  MuscleGroup,
+  MusclePriority,
+  PREBUILT_SPLIT_TEMPLATES,
+  PrebuiltTemplateId,
   PrimaryMuscleGroup,
   SecondaryMuscleGroup,
+  validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 import {
   EquipmentProfileRepository,
   ExerciseRepository,
+  MesocycleRepository,
 } from '@monorepo/workout-data-access';
 
 export type WorkoutTabName = 'Today' | 'Mesocycles' | 'Exercises' | 'Progress';
@@ -431,15 +450,560 @@ export function ExercisesScreen({
   );
 }
 
+export interface MesocyclesScreenProps {
+  readonly exerciseRepository: ExerciseRepository;
+  readonly equipmentProfileRepository: EquipmentProfileRepository;
+  readonly mesocycleRepository?: MesocycleRepository;
+}
+
+export function MesocyclesScreen({
+  exerciseRepository,
+  equipmentProfileRepository,
+  mesocycleRepository,
+}: MesocyclesScreenProps): React.ReactElement {
+  const [activeMesocycle, setActiveMesocycle] = useState<Mesocycle | null>(
+    null
+  );
+  const [isBuilderOpen, setIsBuilderOpen] = useState<boolean>(true);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+
+  // Catalog & profile state
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [equipmentProfile, setEquipmentProfile] =
+    useState<EquipmentProfile | null>(null);
+
+  // Step 1 state
+  const [mesoName, setMesoName] = useState<string>('Upper / Lower Block #1');
+  const [startMethod, setStartMethod] =
+    useState<MesocycleStartMethod>('PrebuiltTemplate');
+  const [templateId, setTemplateId] =
+    useState<PrebuiltTemplateId>('UpperLower');
+  const [workoutsPerWeek, setWorkoutsPerWeek] = useState<number>(4);
+  const [microcycleCount, setMicrocycleCount] = useState<number>(5);
+  const [loadUnit, setLoadUnit] = useState<LoadUnit>('lbs');
+
+  // Step 2 state
+  const [musclePriorities, setMusclePriorities] = useState<
+    Record<MuscleGroup, MusclePriority>
+  >(() => getPrebuiltSplitTemplate('UpperLower').defaultMusclePriorities);
+
+  // Step 3 state
+  const [draftWorkouts, setDraftWorkouts] = useState<DraftWorkoutDay[]>([]);
+  const [builderError, setBuilderError] = useState<string | null>(null);
+
+  const loadInitialData = useCallback(async () => {
+    const [catalog, profile, existingActive] = await Promise.all([
+      exerciseRepository.listAll(),
+      equipmentProfileRepository.getActiveProfile(),
+      mesocycleRepository
+        ? mesocycleRepository.findActive()
+        : Promise.resolve(null),
+    ]);
+    setExercises(catalog);
+    setEquipmentProfile(profile);
+    if (existingActive) {
+      setActiveMesocycle(existingActive);
+      setIsBuilderOpen(false);
+    }
+  }, [equipmentProfileRepository, exerciseRepository, mesocycleRepository]);
+
+  useEffect(() => {
+    void loadInitialData();
+  }, [loadInitialData]);
+
+  const recoveryBudget = validateRecoveryBudget(musclePriorities);
+
+  const handleSelectTemplate = (nextTemplateId: PrebuiltTemplateId) => {
+    setTemplateId(nextTemplateId);
+    const tpl = getPrebuiltSplitTemplate(nextTemplateId);
+    setWorkoutsPerWeek(tpl.recommendedWorkoutsPerWeek);
+    setMusclePriorities({ ...tpl.defaultMusclePriorities });
+    setMesoName(`${tpl.name} Hypertrophy Block`);
+  };
+
+  const handleSetMusclePriority = (
+    muscle: MuscleGroup,
+    priority: MusclePriority
+  ) => {
+    setMusclePriorities((prev) => ({
+      ...prev,
+      [muscle]: priority,
+    }));
+  };
+
+  const handleProceedToStep2 = () => {
+    setBuilderError(null);
+    setWizardStep(2);
+  };
+
+  const handleProceedToStep3 = () => {
+    if (!recoveryBudget.isWithinBudget) {
+      setBuilderError(
+        `Over Recovery Budget (${recoveryBudget.usedPoints} / ${recoveryBudget.maxPoints} pts). Lower one or more muscles to Grow or Maintain.`
+      );
+      return;
+    }
+    setBuilderError(null);
+    const generated = generateDraftWorkoutSchedule({
+      workoutsPerWeek,
+      startMethod,
+      templateId: startMethod === 'PrebuiltTemplate' ? templateId : null,
+      musclePriorities,
+    });
+    setDraftWorkouts(generated);
+    setWizardStep(3);
+  };
+
+  const handleAutoFillSlots = () => {
+    setBuilderError(null);
+    const filled = autoFillExerciseSlots(draftWorkouts, {
+      exercises,
+      equipmentProfile: equipmentProfile ?? undefined,
+    });
+    setDraftWorkouts(filled);
+  };
+
+  const handleSelectSlotExercise = (
+    dayNumber: number,
+    slotId: string,
+    exerciseId: string
+  ) => {
+    setDraftWorkouts((prev) =>
+      prev.map((day) => {
+        if (day.dayNumber !== dayNumber) {
+          return day;
+        }
+        return {
+          ...day,
+          slots: day.slots.map((slot) =>
+            slot.id === slotId ? { ...slot, exerciseId } : slot
+          ),
+        };
+      })
+    );
+  };
+
+  const handleCreateMesocycle = async () => {
+    try {
+      setBuilderError(null);
+      const materialized = createMaterializedMesocycle({
+        name: mesoName,
+        workoutsPerWeek,
+        microcycleCount,
+        loadUnit,
+        startMethod,
+        templateId: startMethod === 'PrebuiltTemplate' ? templateId : null,
+        musclePriorities,
+        draftWorkouts,
+        exercises,
+        equipmentProfile: equipmentProfile ?? undefined,
+      });
+
+      const saved = mesocycleRepository
+        ? await mesocycleRepository.save(materialized)
+        : materialized;
+
+      setActiveMesocycle(saved);
+      setIsBuilderOpen(false);
+    } catch (err) {
+      setBuilderError(
+        err instanceof Error ? err.message : 'Failed to create Mesocycle'
+      );
+    }
+  };
+
+  if (!isBuilderOpen && activeMesocycle) {
+    const summary = getMesocycleMatrixSummary(activeMesocycle, exercises);
+    const week1DirectSets = summary.weeklyDirectSetsByWeek[1] ?? {};
+
+    return (
+      <section data-testid="mesocycles-screen">
+        <header>
+          <div>
+            <h1>{activeMesocycle.name}</h1>
+            <p>
+              {activeMesocycle.microcycleCount} Microcycles •{' '}
+              {activeMesocycle.workoutsPerWeek} Workouts/Wk •{' '}
+              {activeMesocycle.loadUnit}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-new-meso-builder"
+            onClick={() => {
+              setWizardStep(1);
+              setIsBuilderOpen(true);
+            }}
+          >
+            + New Meso
+          </button>
+        </header>
+
+        <section
+          aria-label="Mesocycle Calendar Matrix"
+          data-testid="mesocycle-calendar-matrix"
+        >
+          <div>
+            <h2>Microcycle Schedule &amp; RIR Ramp</h2>
+            <span>{summary.completionPercentage}% Complete</span>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Workout Day</th>
+                {summary.headers.map((header) => (
+                  <th key={header.weekNumber}>
+                    W{header.weekNumber} •{' '}
+                    {header.isDeload ? 'Deload (4 RIR)' : `${header.targetRir} RIR`}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {summary.rows.map((row) => (
+                <tr key={row.dayNumber}>
+                  <td>
+                    <strong>Day {row.dayNumber}</strong> ({row.label})
+                  </td>
+                  {row.cells.map((cell) => (
+                    <td
+                      key={cell.workoutId}
+                      data-testid={`matrix-cell-w${cell.weekNumber}-d${cell.dayNumber}`}
+                    >
+                      <span>
+                        {cell.status === 'Completed'
+                          ? '✓ Completed'
+                          : cell.isNext
+                          ? 'NEXT'
+                          : cell.status}
+                      </span>{' '}
+                      <span>({cell.totalSets} sets)</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section
+          aria-label="Weekly Direct Sets per Primary Muscle Group"
+          data-testid="weekly-direct-sets-summary"
+        >
+          <h2>Week 1 Direct Sets per Primary Muscle Group</h2>
+          <ul>
+            {MUSCLE_GROUPS.map((muscle) => (
+              <li key={muscle}>
+                <strong>{muscle}</strong> (
+                {activeMesocycle.musclePriorities[muscle]}):{' '}
+                <span>{week1DirectSets[muscle] ?? 0} direct sets/wk</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </section>
+    );
+  }
+
+  return (
+    <section data-testid="mesocycles-screen">
+      <header>
+        <div>
+          <h1>Meso Builder</h1>
+          <p>
+            Step {wizardStep} of 3 • {workoutsPerWeek} Workouts/Wk •{' '}
+            {microcycleCount} Microcycles (Final Deload)
+          </p>
+        </div>
+        {activeMesocycle && (
+          <button type="button" onClick={() => setIsBuilderOpen(false)}>
+            View Matrix
+          </button>
+        )}
+      </header>
+
+      {builderError && <p role="alert">{builderError}</p>}
+
+      {wizardStep === 1 && (
+        <section
+          aria-label="Step 1: Start Method, Frequency & Duration"
+          data-testid="meso-builder-step-1"
+        >
+          <h2>Step 1: Setup &amp; Schedule</h2>
+          <div>
+            <label>
+              Mesocycle Name
+              <input
+                type="text"
+                value={mesoName}
+                onChange={(e) => setMesoName(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div>
+            <span>Start Method</span>
+            <div>
+              <button
+                type="button"
+                aria-pressed={startMethod === 'PrebuiltTemplate'}
+                onClick={() => setStartMethod('PrebuiltTemplate')}
+              >
+                Prebuilt Template
+              </button>
+              <button
+                type="button"
+                aria-pressed={startMethod === 'CustomPriorities'}
+                onClick={() => {
+                  setStartMethod('CustomPriorities');
+                  setMusclePriorities(getDefaultMusclePriorities('Maintain'));
+                }}
+              >
+                Custom Priorities
+              </button>
+            </div>
+          </div>
+
+          {startMethod === 'PrebuiltTemplate' && (
+            <div>
+              <span>Prebuilt Split Template</span>
+              <div>
+                {PREBUILT_SPLIT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    aria-pressed={templateId === tpl.id}
+                    onClick={() => handleSelectTemplate(tpl.id)}
+                  >
+                    {tpl.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label>
+              Workouts per Microcycle (2–6)
+              <select
+                aria-label="Workouts per Microcycle"
+                value={workoutsPerWeek}
+                onChange={(e) => setWorkoutsPerWeek(Number(e.target.value))}
+              >
+                {[2, 3, 4, 5, 6].map((freq) => (
+                  <option key={freq} value={freq}>
+                    {freq} Workouts / Week
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div>
+            <label>
+              Mesocycle Duration (4–8 Microcycles, final week Deload)
+              <select
+                aria-label="Mesocycle Duration"
+                value={microcycleCount}
+                onChange={(e) => setMicrocycleCount(Number(e.target.value))}
+              >
+                {[4, 5, 6, 7, 8].map((weeks) => (
+                  <option key={weeks} value={weeks}>
+                    {weeks} Microcycles (Week {weeks} Deload)
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div>
+            <span>Load Unit System</span>
+            <div>
+              {(['lbs', 'kg'] as const).map((unit) => (
+                <button
+                  key={unit}
+                  type="button"
+                  aria-pressed={loadUnit === unit}
+                  onClick={() => setLoadUnit(unit)}
+                >
+                  {unit}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="step-1-next"
+            onClick={handleProceedToStep2}
+          >
+            Next: Muscle Priorities
+          </button>
+        </section>
+      )}
+
+      {wizardStep === 2 && (
+        <section
+          aria-label="Step 2: Muscle Priorities & Recovery Budget"
+          data-testid="meso-builder-step-2"
+        >
+          <h2>Step 2: Muscle Priorities &amp; Recovery Budget</h2>
+
+          <div data-testid="recovery-budget-meter">
+            <strong>Systemic Recovery Budget:</strong>{' '}
+            <span>
+              {recoveryBudget.usedPoints} / {recoveryBudget.maxPoints} pts
+            </span>{' '}
+            <span>
+              ({recoveryBudget.counts.Emphasize} Emphasize •{' '}
+              {recoveryBudget.counts.Grow} Grow •{' '}
+              {recoveryBudget.counts.Maintain} Maintain)
+            </span>
+            {!recoveryBudget.isWithinBudget && (
+              <p role="alert">
+                Recovery Budget exceeded! Reduce one or more Muscle Groups to
+                proceed.
+              </p>
+            )}
+          </div>
+
+          <ul>
+            {MUSCLE_GROUPS.map((muscle) => {
+              const currentPriority = musclePriorities[muscle];
+              const week1Sets = getWeek1TargetDirectSets(
+                muscle,
+                currentPriority
+              );
+              return (
+                <li key={muscle}>
+                  <div>
+                    <strong>{muscle}</strong>{' '}
+                    <span>(Week 1: {week1Sets} sets/wk)</span>
+                  </div>
+                  <div>
+                    {MUSCLE_PRIORITIES.map((priority) => (
+                      <button
+                        key={priority}
+                        type="button"
+                        aria-label={`${muscle} ${priority}`}
+                        aria-pressed={currentPriority === priority}
+                        onClick={() =>
+                          handleSetMusclePriority(muscle, priority)
+                        }
+                      >
+                        {priority}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div>
+            <button type="button" onClick={() => setWizardStep(1)}>
+              Back
+            </button>
+            <button
+              type="button"
+              data-testid="step-2-next"
+              disabled={!recoveryBudget.isWithinBudget}
+              onClick={handleProceedToStep3}
+            >
+              Next: Exercise Slots
+            </button>
+          </div>
+        </section>
+      )}
+
+      {wizardStep === 3 && (
+        <section
+          aria-label="Step 3: Daily Exercise Slots & Auto-Fill"
+          data-testid="meso-builder-step-3"
+        >
+          <div>
+            <h2>Step 3: Exercise Slots &amp; Equipment Auto-Fill</h2>
+            <button
+              type="button"
+              data-testid="auto-fill-exercises-btn"
+              onClick={handleAutoFillSlots}
+            >
+              ⚡ Auto-Fill Equipment
+            </button>
+          </div>
+
+          {draftWorkouts.map((day) => (
+            <div key={day.dayNumber} data-testid={`draft-day-${day.dayNumber}`}>
+              <h3>
+                Day {day.dayNumber}: {day.label}
+              </h3>
+              <ul>
+                {day.slots.map((slot) => {
+                  const compatibleExercises = filterExercises(exercises, {
+                    primaryMuscleGroup: slot.muscleGroup,
+                    equipmentProfile: equipmentProfile ?? undefined,
+                  });
+                  return (
+                    <li key={slot.id}>
+                      <span>
+                        Slot {slot.orderIndex}: <strong>{slot.muscleGroup}</strong>{' '}
+                        ({slot.week1SetCount} sets)
+                      </span>
+                      <select
+                        aria-label={`Day ${day.dayNumber} Slot ${slot.orderIndex} ${slot.muscleGroup} Exercise`}
+                        value={slot.exerciseId ?? ''}
+                        onChange={(e) =>
+                          handleSelectSlotExercise(
+                            day.dayNumber,
+                            slot.id,
+                            e.target.value
+                          )
+                        }
+                      >
+                        <option value="">-- Select Exercise --</option>
+                        {compatibleExercises.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.name} ({ex.equipmentType})
+                          </option>
+                        ))}
+                      </select>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+
+          <div>
+            <button type="button" onClick={() => setWizardStep(2)}>
+              Back
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-create-mesocycle"
+              onClick={() => void handleCreateMesocycle()}
+            >
+              Create {microcycleCount}-Week Mesocycle
+            </button>
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}
+
 export interface WorkoutAppShellProps {
   readonly exerciseRepository: ExerciseRepository;
   readonly equipmentProfileRepository: EquipmentProfileRepository;
+  readonly mesocycleRepository?: MesocycleRepository;
   readonly initialTab?: WorkoutTabName;
 }
 
 export function WorkoutAppShell({
   exerciseRepository,
   equipmentProfileRepository,
+  mesocycleRepository,
   initialTab = 'Exercises',
 }: WorkoutAppShellProps): React.ReactElement {
   const [activeTab, setActiveTab] = useState<WorkoutTabName>(initialTab);
@@ -454,10 +1018,11 @@ export function WorkoutAppShell({
           </section>
         )}
         {activeTab === 'Mesocycles' && (
-          <section data-testid="mesocycles-screen">
-            <h1>Mesocycles</h1>
-            <p>Multi-week hypertrophy Mesocycle builder and Microcycle matrix.</p>
-          </section>
+          <MesocyclesScreen
+            exerciseRepository={exerciseRepository}
+            equipmentProfileRepository={equipmentProfileRepository}
+            mesocycleRepository={mesocycleRepository}
+          />
         )}
         {activeTab === 'Exercises' && (
           <ExercisesScreen

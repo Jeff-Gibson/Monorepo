@@ -31,6 +31,73 @@ const SCHEMA_SQL = `
     updated_at TEXT NOT NULL,
     deleted_at TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS mesocycles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    workouts_per_week INTEGER NOT NULL,
+    microcycle_count INTEGER NOT NULL,
+    load_unit TEXT NOT NULL,
+    start_method TEXT NOT NULL,
+    template_id TEXT,
+    source_mesocycle_id TEXT,
+    muscle_priorities_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS microcycles (
+    id TEXT PRIMARY KEY,
+    mesocycle_id TEXT NOT NULL,
+    week_number INTEGER NOT NULL,
+    target_rir INTEGER NOT NULL,
+    is_deload INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS workouts (
+    id TEXT PRIMARY KEY,
+    microcycle_id TEXT NOT NULL,
+    day_number INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    status TEXT NOT NULL,
+    soreness_ratings_json TEXT NOT NULL DEFAULT '{}',
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS exercise_slots (
+    id TEXT PRIMARY KEY,
+    workout_id TEXT NOT NULL,
+    order_index INTEGER NOT NULL,
+    muscle_group TEXT NOT NULL,
+    exercise_id TEXT NOT NULL,
+    biofeedback_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS set_rows (
+    id TEXT PRIMARY KEY,
+    exercise_slot_id TEXT NOT NULL,
+    set_number INTEGER NOT NULL,
+    target_rir INTEGER NOT NULL,
+    target_load REAL,
+    target_reps INTEGER,
+    logged_load REAL,
+    logged_reps INTEGER,
+    completed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  );
 `;
 
 export async function createSqliteWorkoutDatabase(
