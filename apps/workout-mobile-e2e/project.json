@@ -12,12 +12,6 @@
         "command": "playwright test --config apps/workout-mobile-e2e/playwright.config.ts"
       }
     },
-    "lint": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "node tools/check-module-boundaries.mts workout-mobile-e2e"
-      }
-    },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {

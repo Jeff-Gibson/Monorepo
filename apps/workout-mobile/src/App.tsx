@@ -14,7 +14,6 @@ import {
   EquipmentProfile,
   EquipmentType,
   evaluateJointPainCoachingAlert,
-  evaluateSorenessCoachingAlert,
   Exercise,
   ExerciseSwapScope,
   extractClonedDraftScheduleFromMesocycle,

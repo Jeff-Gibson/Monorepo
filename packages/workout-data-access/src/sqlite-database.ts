@@ -196,7 +196,7 @@ export async function resetSqliteWorkoutDatabase(
 }
 
 export async function createSqliteWorkoutDatabase(
-  filename: string = ':memory:'
+  filename = ':memory:'
 ): Promise<WorkoutDatabase> {
   const sqlite = new DatabaseSync(filename);
   sqlite.exec(SCHEMA_SQL);
