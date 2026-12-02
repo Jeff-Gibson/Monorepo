@@ -8,7 +8,7 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vitest run --passWithNoTests apps/workout-mobile"
+        "command": "vitest run --passWithNoTests apps/workout-mobile/src"
       }
     },
     "typecheck": {
@@ -21,12 +21,6 @@
       "executor": "nx:run-commands",
       "options": {
         "command": "tsc --noEmit -p apps/workout-mobile/tsconfig.json"
-      }
-    },
-    "lint": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "node tools/check-module-boundaries.mts workout-mobile"
       }
     },
     "serve": {

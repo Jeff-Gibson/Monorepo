@@ -952,4 +952,46 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     expect(squatHistory.personalBest1RM).toBe(285);
     expect(squatHistory.entries.length).toBe(3); // W1, W3, W4 in Block #2
   });
+
+  it('resets a mutated SQLite database in place back to its clean seeded catalog and default EquipmentProfile via db.reset()', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const exerciseRepo = new SqliteExerciseRepository(db);
+    const profileRepo = new SqliteEquipmentProfileRepository(db);
+    const mesoRepo = new SqliteMesocycleRepository(db);
+
+    await exerciseRepo.createCustom({
+      name: 'Nautilus Pullover',
+      primaryMuscleGroup: 'Back',
+      secondaryMuscleGroups: [],
+      equipmentType: 'Machine',
+      minLoadIncrement: 5,
+    });
+    await profileRepo.toggleEquipmentType('Cable');
+
+    const meso = createMaterializedMesocycle({
+      name: 'Reset Test Mesocycle',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: getDefaultMusclePriorities('Maintain'),
+      exercises: SEEDED_EXERCISES,
+    });
+    await mesoRepo.save(meso);
+
+    expect((await exerciseRepo.listAll()).length).toBe(91);
+    expect(
+      (await profileRepo.getActiveProfile()).availableEquipmentTypes
+    ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Bodyweight']);
+    expect((await mesoRepo.findAll()).length).toBe(1);
+
+    await db.reset();
+
+    expect((await exerciseRepo.listAll()).length).toBe(90);
+    expect(
+      (await profileRepo.getActiveProfile()).availableEquipmentTypes
+    ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight']);
+    expect(await mesoRepo.findAll()).toEqual([]);
+  });
 });

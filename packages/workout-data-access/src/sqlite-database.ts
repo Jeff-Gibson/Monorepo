@@ -7,8 +7,19 @@ import {
 
 export interface WorkoutDatabase {
   readonly sqlite: DatabaseSync;
+  reset(): Promise<void>;
   close(): Promise<void>;
 }
+
+const RESET_TABLES_SQL = `
+  DELETE FROM set_rows;
+  DELETE FROM exercise_slots;
+  DELETE FROM workouts;
+  DELETE FROM microcycles;
+  DELETE FROM mesocycles;
+  DELETE FROM equipment_profiles;
+  DELETE FROM exercises;
+`;
 
 const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS exercises (
@@ -100,12 +111,7 @@ const SCHEMA_SQL = `
   );
 `;
 
-export async function createSqliteWorkoutDatabase(
-  filename: string = ':memory:'
-): Promise<WorkoutDatabase> {
-  const sqlite = new DatabaseSync(filename);
-  sqlite.exec(SCHEMA_SQL);
-
+function seedDefaultWorkoutCatalog(sqlite: DatabaseSync): void {
   // Seed default catalog if exercises table is empty
   const countRow = sqlite
     .prepare('SELECT COUNT(*) as count FROM exercises')
@@ -180,9 +186,27 @@ export async function createSqliteWorkoutDatabase(
         defaultProfile.deletedAt
       );
   }
+}
+
+export async function resetSqliteWorkoutDatabase(
+  db: Pick<WorkoutDatabase, 'sqlite'>
+): Promise<void> {
+  db.sqlite.exec(RESET_TABLES_SQL);
+  seedDefaultWorkoutCatalog(db.sqlite);
+}
+
+export async function createSqliteWorkoutDatabase(
+  filename = ':memory:'
+): Promise<WorkoutDatabase> {
+  const sqlite = new DatabaseSync(filename);
+  sqlite.exec(SCHEMA_SQL);
+  seedDefaultWorkoutCatalog(sqlite);
 
   return {
     sqlite,
+    async reset() {
+      await resetSqliteWorkoutDatabase({ sqlite });
+    },
     async close() {
       sqlite.close();
     },
