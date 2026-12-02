@@ -9,3 +9,7 @@ node_modules
 .nx/polygraph
 .claude/worktrees
 .claude/settings.local.json
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
