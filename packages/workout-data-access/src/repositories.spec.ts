@@ -981,24 +981,17 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     await mesoRepo.save(meso);
 
     expect((await exerciseRepo.listAll()).length).toBe(91);
-    expect((await profileRepo.getActiveProfile()).availableEquipmentTypes).toEqual([
-      'Barbell',
-      'Dumbbell',
-      'Machine',
-      'Bodyweight',
-    ]);
+    expect(
+      (await profileRepo.getActiveProfile()).availableEquipmentTypes
+    ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Bodyweight']);
     expect((await mesoRepo.findAll()).length).toBe(1);
 
     await db.reset();
 
     expect((await exerciseRepo.listAll()).length).toBe(90);
-    expect((await profileRepo.getActiveProfile()).availableEquipmentTypes).toEqual([
-      'Barbell',
-      'Dumbbell',
-      'Machine',
-      'Cable',
-      'Bodyweight',
-    ]);
+    expect(
+      (await profileRepo.getActiveProfile()).availableEquipmentTypes
+    ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight']);
     expect(await mesoRepo.findAll()).toEqual([]);
   });
 });

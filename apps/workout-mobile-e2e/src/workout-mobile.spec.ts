@@ -98,7 +98,9 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     const muscleFilter = page.getByRole('region', {
       name: 'Filter by Primary Muscle Group',
     });
-    await muscleFilter.getByRole('button', { name: 'Chest', exact: true }).click();
+    await muscleFilter
+      .getByRole('button', { name: 'Chest', exact: true })
+      .click();
 
     // Cable Chest Flye should be excluded because Cable is toggled off in Equipment Profile
     await expect(
@@ -122,9 +124,7 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     const modal = page.getByTestId('custom-exercise-modal');
     await expect(modal).toBeVisible();
 
-    await modal
-      .getByLabel('Exercise Name')
-      .fill(' Atlantis Pendulum Squat ');
+    await modal.getByLabel('Exercise Name').fill(' Atlantis Pendulum Squat ');
     await modal.getByLabel('Primary Muscle Group').selectOption('Quads');
     await modal.getByRole('checkbox', { name: 'Glutes' }).click();
     await modal.getByLabel('Equipment Type').selectOption('Machine');
@@ -180,7 +180,9 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
 
     // Step 1: Configure Mesocycle (Upper / Lower template, 4 Workouts/Wk, 5 Microcycles)
     const step1 = page.getByTestId('meso-builder-step-1');
-    await step1.getByLabel('Mesocycle Name').fill('E2E Hypertrophy Mesocycle #1');
+    await step1
+      .getByLabel('Mesocycle Name')
+      .fill('E2E Hypertrophy Mesocycle #1');
     await step1.getByTestId('step-1-next').click();
 
     // Step 2: Verify Systemic Recovery Budget and proceed to Step 3
@@ -230,9 +232,9 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     const slot1Card = page.getByTestId('active-slot-card-1');
     await expect(slot1Card).toBeVisible();
     await slot1Card.getByTestId('soreness-option-Chest-1').click();
-    await expect(
-      slot1Card.getByTestId('slot-1-soreness-strip')
-    ).toContainText('✓ 1: Never got sore');
+    await expect(slot1Card.getByTestId('slot-1-soreness-strip')).toContainText(
+      '✓ 1: Never got sore'
+    );
 
     // 4. Log Set 1 on Slot 1 (185 lbs x 10 reps) and mark Done -> verify Week 1 Set 1 carry-forward pre-fills remaining sets in Slot 1
     await page.getByLabel('Slot 1 Set 1 Load').fill('185');
@@ -281,9 +283,9 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     await expect(page.getByLabel('Slot 1 Set 1 Load')).toHaveValue('185');
     await expect(page.getByLabel('Slot 1 Set 1 Reps')).toHaveValue('10');
     await expect(page.getByLabel('Slot 1 Set 1 Done')).toBeChecked();
-    await expect(
-      page.getByTestId('slot-1-biofeedback-summary')
-    ).toContainText('Biofeedback Logged:');
+    await expect(page.getByTestId('slot-1-biofeedback-summary')).toContainText(
+      'Biofeedback Logged:'
+    );
 
     // Finish Workout
     await page.getByTestId('finish-workout-btn').click();
@@ -316,11 +318,11 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     await expect(chestLandmarkRow).toContainText('MAV:14');
     await expect(chestLandmarkRow).toContainText('MRV:18');
 
-    await expect(
-      page.getByTestId('exercise-progression-card')
-    ).toContainText('185×10');
-    await expect(
-      page.getByTestId('biofeedback-trend-Chest')
-    ).toContainText('Soreness: 1 • Pump: 2 • Workload: 2 • Joint Pain: 0');
+    await expect(page.getByTestId('exercise-progression-card')).toContainText(
+      '185×10'
+    );
+    await expect(page.getByTestId('biofeedback-trend-Chest')).toContainText(
+      'Soreness: 1 • Pump: 2 • Workload: 2 • Joint Pain: 0'
+    );
   });
 });

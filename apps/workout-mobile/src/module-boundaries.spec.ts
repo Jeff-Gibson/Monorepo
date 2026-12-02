@@ -6,7 +6,10 @@ describe('Seam 1: Workspace Module Boundaries for E2E Projects', () => {
   const workspaceRoot = resolve(import.meta.dirname, '../../..');
 
   it('validates workout-mobile-e2e as a type:e2e project under scope:workout cleanly', () => {
-    const singleResult = checkModuleBoundaries(workspaceRoot, 'workout-mobile-e2e');
+    const singleResult = checkModuleBoundaries(
+      workspaceRoot,
+      'workout-mobile-e2e'
+    );
     expect(singleResult.valid).toBe(true);
     expect(singleResult.errors).toEqual([]);
     expect(singleResult.checkedProjects).toContain('workout-mobile-e2e');
