@@ -1,9 +1,5 @@
 import { Exercise, SEEDED_EXERCISES } from './catalog';
-import {
-  EquipmentProfile,
-  filterExercises,
-  generateUuidV4,
-} from './exercises';
+import { EquipmentProfile, filterExercises, generateUuidV4 } from './exercises';
 import {
   DEFAULT_VOLUME_LANDMARKS,
   MUSCLE_GROUPS,
@@ -24,9 +20,7 @@ export const PREBUILT_TEMPLATE_IDS = [
 export type PrebuiltTemplateId = (typeof PREBUILT_TEMPLATE_IDS)[number];
 
 export type MesocycleStartMethod =
-  | 'CustomPriorities'
-  | 'PrebuiltTemplate'
-  | 'ClonePreviousMesocycle';
+  'CustomPriorities' | 'PrebuiltTemplate' | 'ClonePreviousMesocycle';
 
 export type MesocycleStatus = 'Active' | 'Completed';
 export type WorkoutStatus = 'Planned' | 'InProgress' | 'Completed';
@@ -157,7 +151,9 @@ export interface PrebuiltSplitTemplate {
   readonly name: string;
   readonly description: string;
   readonly recommendedWorkoutsPerWeek: number;
-  readonly defaultMusclePriorities: Readonly<Record<MuscleGroup, MusclePriority>>;
+  readonly defaultMusclePriorities: Readonly<
+    Record<MuscleGroup, MusclePriority>
+  >;
   readonly workoutBlueprintsByFrequency: Readonly<
     Record<number, readonly PrebuiltSplitWorkoutBlueprint[]>
   >;
@@ -523,8 +519,8 @@ function getSplitWorkoutBlueprints(
     (workoutsPerWeek <= 3
       ? 'FullBody'
       : workoutsPerWeek === 4
-      ? 'UpperLower'
-      : 'PushPullLegs');
+        ? 'UpperLower'
+        : 'PushPullLegs');
   const template = getPrebuiltSplitTemplate(resolvedId);
   return (
     template.workoutBlueprintsByFrequency[workoutsPerWeek] ??
@@ -576,8 +572,8 @@ export function generateDraftWorkoutSchedule(
       targetSets >= 8
         ? Math.min(Math.max(2, eligibleWorkoutIndices.length), 3)
         : targetSets >= 4
-        ? Math.min(2, eligibleWorkoutIndices.length)
-        : 1
+          ? Math.min(2, eligibleWorkoutIndices.length)
+          : 1
     );
 
     const baseSets = Math.floor(targetSets / desiredSlotCount);
@@ -585,7 +581,8 @@ export function generateDraftWorkoutSchedule(
 
     for (let s = 0; s < desiredSlotCount; s++) {
       const setCount = baseSets + (s < remainder ? 1 : 0);
-      const workoutIdx = eligibleWorkoutIndices[s % eligibleWorkoutIndices.length];
+      const workoutIdx =
+        eligibleWorkoutIndices[s % eligibleWorkoutIndices.length];
       workoutSlots[workoutIdx].push({
         muscleGroup: muscle,
         week1SetCount: setCount,
@@ -595,14 +592,16 @@ export function generateDraftWorkoutSchedule(
 
   return workoutBlueprints.map((bp, workoutIndex) => {
     const slotsForWorkout = workoutSlots[workoutIndex];
-    const draftSlots: DraftExerciseSlot[] = slotsForWorkout.map((slot, idx) => ({
-      id: `draft-workout-${workoutIndex + 1}-slot-${idx + 1}`,
-      orderIndex: idx + 1,
-      muscleGroup: slot.muscleGroup,
-      exerciseId: null,
-      week1SetCount: slot.week1SetCount,
-      deloadSetCount: Math.max(1, Math.floor(slot.week1SetCount / 2)),
-    }));
+    const draftSlots: DraftExerciseSlot[] = slotsForWorkout.map(
+      (slot, idx) => ({
+        id: `draft-workout-${workoutIndex + 1}-slot-${idx + 1}`,
+        orderIndex: idx + 1,
+        muscleGroup: slot.muscleGroup,
+        exerciseId: null,
+        week1SetCount: slot.week1SetCount,
+        deloadSetCount: Math.max(1, Math.floor(slot.week1SetCount / 2)),
+      })
+    );
 
     return {
       dayNumber: workoutIndex + 1,
@@ -644,7 +643,8 @@ export function autoFillExerciseSlots(
       let chosen: Exercise | null = null;
 
       for (let offset = 0; offset < candidates.length; offset++) {
-        const candidate = candidates[(startCursor + offset) % candidates.length];
+        const candidate =
+          candidates[(startCursor + offset) % candidates.length];
         if (!usedIdsInWorkout.has(candidate.id)) {
           chosen = candidate;
           muscleUsageCounter.set(slot.muscleGroup, startCursor + offset + 1);
@@ -686,7 +686,10 @@ export interface CreateMaterializedMesocycleInput {
   readonly exercises?: readonly Exercise[];
   readonly equipmentProfile?: EquipmentProfile;
   readonly seededPrescriptionsByExerciseId?: Readonly<
-    Record<string, { readonly targetLoad: number | null; readonly targetReps: number | null }>
+    Record<
+      string,
+      { readonly targetLoad: number | null; readonly targetReps: number | null }
+    >
   >;
   readonly now?: string;
 }
@@ -919,7 +922,10 @@ export function getMesocycleMatrixSummary(
     readonly dayNumber: number;
   } | null = null;
 
-  const weeklyDirectSetsByWeek: Record<number, Record<MuscleGroup, number>> = {};
+  const weeklyDirectSetsByWeek: Record<
+    number,
+    Record<MuscleGroup, number>
+  > = {};
 
   for (const microcycle of orderedMicrocycles) {
     weeklyDirectSetsByWeek[microcycle.weekNumber] = calculateWeeklyDirectSets(
@@ -1080,9 +1086,7 @@ export function getPreviousExerciseSlotPerformance(
   const orderedMicrocycles = [...mesocycle.microcycles]
     .filter(
       (m) =>
-        m.deletedAt === null &&
-        !m.isDeload &&
-        m.weekNumber < input.weekNumber
+        m.deletedAt === null && !m.isDeload && m.weekNumber < input.weekNumber
     )
     .sort((a, b) => b.weekNumber - a.weekNumber);
 
@@ -1230,7 +1234,8 @@ export function getTodayWorkoutContext(
 
     totalSets += activeSetRows.length;
 
-    const firstRowPrescription: Prescription = activeSetRows[0]?.prescription ?? {
+    const firstRowPrescription: Prescription = activeSetRows[0]
+      ?.prescription ?? {
       targetRir: microcycle.targetRir,
       targetLoad: null,
       targetReps: null,
@@ -1574,11 +1579,12 @@ export function addSetRowToSlot(
           const lastActiveRow = activeRows[activeRows.length - 1];
           const nextSetNumber = activeRows.length + 1;
 
-          const basePrescription: Prescription = lastActiveRow?.prescription ?? {
-            targetRir: micro.targetRir,
-            targetLoad: null,
-            targetReps: null,
-          };
+          const basePrescription: Prescription =
+            lastActiveRow?.prescription ?? {
+              targetRir: micro.targetRir,
+              targetLoad: null,
+              targetReps: null,
+            };
 
           const latestLoggedRow = [...activeRows]
             .reverse()
@@ -1793,7 +1799,10 @@ export function swapExerciseInSlot(
     ...mesocycle,
     updatedAt: timestamp,
     microcycles: mesocycle.microcycles.map((micro) => {
-      if (input.scope === 'todayOnly' && micro.weekNumber !== targetWeekNumber) {
+      if (
+        input.scope === 'todayOnly' &&
+        micro.weekNumber !== targetWeekNumber
+      ) {
         return micro;
       }
       if (
@@ -2067,7 +2076,8 @@ export interface JointPainCoachingAlert {
 }
 
 export function evaluateJointPainCoachingAlert(
-  biofeedbackOrJointPain: ExerciseBiofeedback | JointPainRating | null | undefined
+  biofeedbackOrJointPain:
+    ExerciseBiofeedback | JointPainRating | null | undefined
 ): JointPainCoachingAlert | null {
   if (biofeedbackOrJointPain === null || biofeedbackOrJointPain === undefined) {
     return null;
@@ -2170,8 +2180,8 @@ export function computeLoadAndRepProgression(
     input.targetRepsAchieved !== undefined
       ? input.targetRepsAchieved
       : input.targetReps !== null && input.targetReps !== undefined
-      ? workingReps >= input.targetReps
-      : workingReps > 0;
+        ? workingReps >= input.targetReps
+        : workingReps > 0;
 
   if (!targetRepsAchieved || workload === 4) {
     return {
@@ -2411,8 +2421,7 @@ export function previewNextWeekAutoregulation(
   const nextMicro =
     mesocycle.microcycles.find(
       (m) =>
-        m.deletedAt === null &&
-        m.weekNumber === currentMicro.weekNumber + 1
+        m.deletedAt === null && m.weekNumber === currentMicro.weekNumber + 1
     ) ?? null;
 
   const nextWeekNumber = nextMicro
@@ -2425,8 +2434,7 @@ export function previewNextWeekAutoregulation(
 
   const exercise =
     catalog.find((ex) => ex.id === currentSlot.exerciseId) ?? null;
-  const primaryMuscle =
-    exercise?.primaryMuscleGroup ?? currentSlot.muscleGroup;
+  const primaryMuscle = exercise?.primaryMuscleGroup ?? currentSlot.muscleGroup;
   const minLoadIncrement = exercise?.minLoadIncrement ?? 5;
   const musclePriority =
     mesocycle.musclePriorities[primaryMuscle] ?? 'Maintain';
@@ -2464,8 +2472,8 @@ export function previewNextWeekAutoregulation(
     workingReps === null
       ? false
       : prescribedTargetReps === null
-      ? workingReps > 0
-      : workingReps >= prescribedTargetReps;
+        ? workingReps > 0
+        : workingReps >= prescribedTargetReps;
 
   const soreness = findLatestSorenessForMuscle(
     mesocycle,
@@ -2679,11 +2687,7 @@ export function submitPostExerciseBiofeedback(
 export const applyExerciseSlotAutoregulation = submitPostExerciseBiofeedback;
 
 export type VolumeLandmarkZone =
-  | 'BelowMV'
-  | 'MV_to_MEV'
-  | 'MEV_to_MAV'
-  | 'MAV_to_MRV'
-  | 'AboveMRV';
+  'BelowMV' | 'MV_to_MEV' | 'MEV_to_MAV' | 'MAV_to_MRV' | 'AboveMRV';
 
 export interface MuscleGroupVolumeLandmarkAnalyticsItem {
   readonly muscleGroup: MuscleGroup;
@@ -2827,10 +2831,7 @@ export function calculateVolumeLandmarkAnalytics(
 export const getMicrocycleVolumeLandmarksReport =
   calculateVolumeLandmarkAnalytics;
 
-export function calculateEstimated1RM(
-  load: number,
-  reps: number
-): number {
+export function calculateEstimated1RM(load: number, reps: number): number {
   if (load <= 0 || reps <= 0) {
     return 0;
   }
@@ -3140,10 +3141,18 @@ export function calculateBiofeedbackTrends(
     exerciseMap.set(ex.id, ex);
   }
 
-  const sorenessSums = {} as Record<MuscleGroup, { sum: number; count: number }>;
+  const sorenessSums = {} as Record<
+    MuscleGroup,
+    { sum: number; count: number }
+  >;
   const muscleBioSums = {} as Record<
     MuscleGroup,
-    { jointPainSum: number; pumpSum: number; workloadSum: number; count: number }
+    {
+      jointPainSum: number;
+      pumpSum: number;
+      workloadSum: number;
+      count: number;
+    }
   >;
 
   for (const muscle of MUSCLE_GROUPS) {
@@ -3379,7 +3388,7 @@ export function rolloverMesocycle(
   const templateId =
     options.templateId !== undefined
       ? options.templateId
-      : sourceMesocycle.templateId ?? null;
+      : (sourceMesocycle.templateId ?? null);
 
   const draftWorkouts =
     options.draftWorkouts ??

@@ -147,12 +147,12 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
       expect(typeof exercise.createdAt).toBe('string');
       expect(typeof exercise.updatedAt).toBe('string');
       expect(exercise.deletedAt).toBeNull();
-      expect('repRangeTier' in (exercise as unknown as Record<string, unknown>)).toBe(
-        false
-      );
-      expect('repRange' in (exercise as unknown as Record<string, unknown>)).toBe(
-        false
-      );
+      expect(
+        'repRangeTier' in (exercise as unknown as Record<string, unknown>)
+      ).toBe(false);
+      expect(
+        'repRange' in (exercise as unknown as Record<string, unknown>)
+      ).toBe(false);
     }
 
     for (const muscleGroup of MUSCLE_GROUPS) {
@@ -437,7 +437,9 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
     expect(getWeek1TargetDirectSets('Chest', priorities.Chest)).toBe(10);
     expect(getWeek1TargetDirectSets('Quads', priorities.Quads)).toBe(8);
     expect(getWeek1TargetDirectSets('Back', priorities.Back)).toBe(10);
-    expect(getWeek1TargetDirectSets('Hamstrings', priorities.Hamstrings)).toBe(6);
+    expect(getWeek1TargetDirectSets('Hamstrings', priorities.Hamstrings)).toBe(
+      6
+    );
     expect(getWeek1TargetDirectSets('Biceps', priorities.Biceps)).toBe(6);
     expect(getWeek1TargetDirectSets('Glutes', priorities.Glutes)).toBe(0);
 
@@ -612,7 +614,9 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
         sum + w.exerciseSlots.reduce((s, slot) => s + slot.setRows.length, 0),
       0
     );
-    expect(deloadTotalSets).toBeLessThanOrEqual(Math.ceil(week1TotalSets * 0.6));
+    expect(deloadTotalSets).toBeLessThanOrEqual(
+      Math.ceil(week1TotalSets * 0.6)
+    );
     expect(deloadTotalSets).toBeGreaterThanOrEqual(
       Math.floor(week1TotalSets * 0.4)
     );
@@ -657,9 +661,7 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
     const squat = SEEDED_EXERCISES.find(
       (e) => e.name === 'High Bar Back Squat'
     )!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     const meso = createMaterializedMesocycle({
       name: 'Upper / Lower Block #2',
@@ -813,15 +815,12 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
 
     const week2Day2Slot1 =
       mesoWithWeek1Logged.microcycles[1].workouts[1].exerciseSlots[0];
-    const prevPerf = getPreviousExerciseSlotPerformance(
-      mesoWithWeek1Logged,
-      {
-        weekNumber: 2,
-        dayNumber: 2,
-        orderIndex: week2Day2Slot1.orderIndex,
-        exerciseId: week2Day2Slot1.exerciseId,
-      }
-    );
+    const prevPerf = getPreviousExerciseSlotPerformance(mesoWithWeek1Logged, {
+      weekNumber: 2,
+      dayNumber: 2,
+      orderIndex: week2Day2Slot1.orderIndex,
+      exerciseId: week2Day2Slot1.exerciseId,
+    });
     expect(prevPerf).toEqual({
       weekNumber: 1,
       sets: [
@@ -841,9 +840,7 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
     const squat = SEEDED_EXERCISES.find(
       (e) => e.name === 'High Bar Back Squat'
     )!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     // Build a prior Mesocycle where Seated Leg Curl was logged at 130 x 12 in non-deload Week 3 and 90 x 12 in Deload Week 4
     const priorMeso = createMaterializedMesocycle({
@@ -1035,8 +1032,7 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
       '2026-05-10T08:10:00.000Z'
     );
 
-    const updatedSquatSlot =
-      meso.microcycles[0].workouts[0].exerciseSlots[0];
+    const updatedSquatSlot = meso.microcycles[0].workouts[0].exerciseSlots[0];
     // Set 1 is completed with 225 x 8
     expect(updatedSquatSlot.setRows[0].loggedLoad).toBe(225);
     expect(updatedSquatSlot.setRows[0].loggedReps).toBe(8);
@@ -1066,11 +1062,13 @@ describe('Seam 1: Today Dashboard & Active Workout Logger (Slice 3 / JEF-7)', ()
 
     const completedSquatRows =
       meso.microcycles[0].workouts[0].exerciseSlots[0].setRows;
-    expect(completedSquatRows.map((r) => ({
-      load: r.loggedLoad,
-      reps: r.loggedReps,
-      completed: r.completed,
-    }))).toEqual([
+    expect(
+      completedSquatRows.map((r) => ({
+        load: r.loggedLoad,
+        reps: r.loggedReps,
+        completed: r.completed,
+      }))
+    ).toEqual([
       { load: 225, reps: 8, completed: true },
       { load: 225, reps: 8, completed: true },
       { load: 225, reps: 7, completed: true },
@@ -1304,9 +1302,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       (e) => e.name === 'High Bar Back Squat'
     )!;
     const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     let meso = createMaterializedMesocycle({
       name: 'Biofeedback Block',
@@ -2043,9 +2039,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       (e) => e.name === 'Neutral Grip Lat Pulldown'
     )!;
     // Seated Leg Curl: Primary = Hamstrings, Secondary = []
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
     // Standing Calf Raise: Primary = Calves, Secondary = []
     const calfRaise = SEEDED_EXERCISES.find(
       (e) => e.name === 'Standing Calf Raise'
@@ -2134,11 +2128,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       );
     }
 
-    const report = calculateVolumeLandmarkAnalytics(
-      meso,
-      1,
-      SEEDED_EXERCISES
-    );
+    const report = calculateVolumeLandmarkAnalytics(meso, 1, SEEDED_EXERCISES);
 
     expect(report.weekNumber).toBe(1);
     expect(report.isDeload).toBe(false);
@@ -2230,9 +2220,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     const squat = SEEDED_EXERCISES.find(
       (e) => e.name === 'High Bar Back Squat'
     )!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     let meso = createMaterializedMesocycle({
       name: 'Block #2',
@@ -2334,14 +2322,16 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     expect(squatProgression).toBeDefined();
     expect(squatProgression?.exerciseName).toBe('High Bar Back Squat');
     expect(squatProgression?.primaryMuscleGroup).toBe('Quads');
-    expect(squatProgression?.weeks.map((w) => ({
-      weekNumber: w.weekNumber,
-      workingLoad: w.workingLoad,
-      workingReps: w.workingReps,
-      targetRir: w.targetRir,
-      estimated1RM: w.estimated1RM,
-      completedSetCount: w.completedSetCount,
-    }))).toEqual([
+    expect(
+      squatProgression?.weeks.map((w) => ({
+        weekNumber: w.weekNumber,
+        workingLoad: w.workingLoad,
+        workingReps: w.workingReps,
+        targetRir: w.targetRir,
+        estimated1RM: w.estimated1RM,
+        completedSetCount: w.completedSetCount,
+      }))
+    ).toEqual([
       {
         weekNumber: 1,
         workingLoad: 215,
@@ -2405,9 +2395,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       (e) => e.name === 'High Bar Back Squat'
     )!;
     const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     let meso = createMaterializedMesocycle({
       name: 'Biofeedback Trends Block',
@@ -2546,9 +2534,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       (e) => e.name === 'High Bar Back Squat'
     )!;
     const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
     const calfRaise = SEEDED_EXERCISES.find(
       (e) => e.name === 'Standing Calf Raise'
     )!;
@@ -2613,7 +2599,8 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     // Week 1 Squat: 215 x 8; Week 3 (final non-deload accumulation week) Squat: 225 x 8 across 6 ramped sets
     // Week 3 Seated Leg Curl: 130 x 12
     // Week 3 Hack Squat: 315 x 10
-    for (const sr of block2.microcycles[0].workouts[0].exerciseSlots[0].setRows) {
+    for (const sr of block2.microcycles[0].workouts[0].exerciseSlots[0]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 215,
         loggedReps: 8,
@@ -2622,24 +2609,28 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     }
 
     // Add 2 autoregulated sets to Week 3 Squat (total 6 sets in Week 3) and log 225 x 8
-    const w3d1SquatSlotId = block2.microcycles[2].workouts[0].exerciseSlots[0].id;
+    const w3d1SquatSlotId =
+      block2.microcycles[2].workouts[0].exerciseSlots[0].id;
     block2 = addSetRowToSlot(block2, w3d1SquatSlotId);
     block2 = addSetRowToSlot(block2, w3d1SquatSlotId);
-    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[0].setRows) {
+    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[0]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 225,
         loggedReps: 8,
         completed: true,
       });
     }
-    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[1].setRows) {
+    for (const sr of block2.microcycles[2].workouts[0].exerciseSlots[1]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 130,
         loggedReps: 12,
         completed: true,
       });
     }
-    for (const sr of block2.microcycles[2].workouts[1].exerciseSlots[0].setRows) {
+    for (const sr of block2.microcycles[2].workouts[1].exerciseSlots[0]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 315,
         loggedReps: 10,
@@ -2649,14 +2640,16 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
 
     // Week 4 (Deload!): lifter logs lighter deload sets (Squat 155 x 8, Leg Curl 90 x 12)
     // Rollover MUST ignore Deload Week 4 and carry forward Week 3's 225 x 8 and 130 x 12!
-    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[0].setRows) {
+    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[0]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 155,
         loggedReps: 8,
         completed: true,
       });
     }
-    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[1].setRows) {
+    for (const sr of block2.microcycles[3].workouts[0].exerciseSlots[1]
+      .setRows) {
       block2 = logSetRow(block2, sr.id, {
         loggedLoad: 90,
         loggedReps: 12,
@@ -2665,7 +2658,8 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     }
 
     // Also verify uncompleted pre-filled SetRows in Week 3 Calves are NOT treated as completed working sets
-    const w3d2CalfRow1 = block2.microcycles[2].workouts[1].exerciseSlots[1].setRows[0];
+    const w3d2CalfRow1 =
+      block2.microcycles[2].workouts[1].exerciseSlots[1].setRows[0];
     block2 = updateSetRow(block2, w3d2CalfRow1.id, {
       loggedLoad: 999,
       loggedReps: 99,
@@ -2745,11 +2739,3 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     });
   });
 });
-
-
-
-
-
-
-
-

@@ -37,7 +37,9 @@ export interface MesocycleRepository {
     id: string,
     options?: { readonly includeDeleted?: boolean }
   ): Promise<Mesocycle | null>;
-  findAll(options?: { readonly includeDeleted?: boolean }): Promise<Mesocycle[]>;
+  findAll(options?: {
+    readonly includeDeleted?: boolean;
+  }): Promise<Mesocycle[]>;
   findActive(): Promise<Mesocycle | null>;
   softDelete(id: string, deletedAt?: string): Promise<Mesocycle | null>;
   startWorkout(
