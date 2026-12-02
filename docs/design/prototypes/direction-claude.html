@@ -1,0 +1,1965 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Autoregulated Hypertrophy — Prototype r2 (Quiet Instrument)</title>
+    <style>
+      :root {
+        --bg: #0d0e10;
+        --s1: #151719;
+        --s2: #1c1f22;
+        --s3: #262a2e;
+        --line: #2a2e32;
+        --tx: #e2e0da;
+        --mut: #868a8f;
+        --dim: #575c62;
+        --acc: #9bb3a2;
+        --acc-ink: #0d0e10;
+        --acc-soft: rgba(155, 179, 162, 0.12);
+        --acc-line: rgba(155, 179, 162, 0.45);
+        --clay: #b89a84;
+        --font:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        background: #060607;
+        color: var(--tx);
+        font-family: var(--font);
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+
+      .stage {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px 0;
+      }
+      .review {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
+        width: 393px;
+      }
+      .review button {
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 10px;
+        background: #111315;
+        border: 1px solid var(--line);
+        color: var(--mut);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .review button.on {
+        background: var(--s3);
+        border-color: var(--dim);
+        color: var(--tx);
+      }
+      .review-note {
+        font-size: 11px;
+        color: var(--dim);
+        width: 393px;
+        text-align: center;
+      }
+
+      /* ---------- device ---------- */
+      .device {
+        width: 393px;
+        height: 851px;
+        background: var(--bg);
+        border-radius: 34px;
+        border: 1px solid #1c1e21;
+        box-shadow: 0 30px 70px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      @media (max-width: 480px) {
+        .stage {
+          padding: 0;
+          gap: 0;
+        }
+        .review,
+        .review-note {
+          display: none;
+        }
+        .device {
+          width: 100vw;
+          height: 100vh;
+          height: 100dvh;
+          border-radius: 0;
+          border: 0;
+          box-shadow: none;
+        }
+      }
+
+      .screens {
+        flex: 1;
+        position: relative;
+        min-height: 0;
+      }
+      .screen {
+        position: absolute;
+        inset: 0;
+        display: none;
+        flex-direction: column;
+      }
+      .screen.on {
+        display: flex;
+      }
+
+      .top {
+        padding: 28px 20px 14px;
+        flex: none;
+      }
+      .body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .body::-webkit-scrollbar {
+        width: 0;
+      }
+      .dock {
+        flex: none;
+        padding: 12px 16px 16px;
+        border-top: 1px solid var(--line);
+      }
+
+      .eyebrow {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      h1 {
+        font-size: 22px;
+        line-height: 1.25;
+        font-weight: 650;
+        letter-spacing: -0.005em;
+      }
+      h2 {
+        font-size: 20px;
+        line-height: 1.25;
+        font-weight: 650;
+      }
+      .acc {
+        color: var(--acc);
+      }
+
+      .btn-primary {
+        width: 100%;
+        height: 56px;
+        border: 0;
+        border-radius: 14px;
+        background: var(--acc);
+        color: var(--acc-ink);
+        font-size: 16px;
+        font-weight: 650;
+      }
+      .btn-primary:disabled {
+        background: var(--s3);
+        color: var(--dim);
+      }
+      .btn-ghost {
+        width: 100%;
+        height: 50px;
+        border-radius: 14px;
+        background: transparent;
+        border: 1px dashed var(--s3);
+        color: var(--mut);
+        font-size: 15px;
+        font-weight: 550;
+      }
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        flex: none;
+        border-radius: 12px;
+        background: var(--s1);
+        border: 1px solid var(--line);
+        display: grid;
+        place-items: center;
+        font-size: 20px;
+        line-height: 1;
+        color: var(--mut);
+      }
+
+      /* ---------- tab bar (4 tabs) ---------- */
+      .tabbar {
+        flex: none;
+        height: 72px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        background: var(--s1);
+        border-top: 1px solid var(--line);
+        padding-bottom: 8px;
+      }
+      .tab {
+        border: 0;
+        background: transparent;
+        color: var(--dim);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 550;
+        min-height: 54px;
+      }
+      .tab svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .tab.on {
+        color: var(--tx);
+      }
+
+      /* ---------- Today ---------- */
+      .plan {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .plan li {
+        background: var(--s1);
+        border-radius: 14px;
+        padding: 0 18px;
+        min-height: 76px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 5px;
+      }
+      .plan .g {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--acc);
+      }
+      .plan .n {
+        font-size: 17px;
+        font-weight: 550;
+      }
+
+      /* ---------- Logger ---------- */
+      .bar-top {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 44px;
+      }
+      .segs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+        flex: 1;
+      }
+      .segs i {
+        height: 3px;
+        border-radius: 3px;
+        background: var(--s3);
+        display: block;
+      }
+      .segs i.on {
+        background: var(--acc);
+      }
+      .segs i.cur {
+        background: var(--acc);
+        opacity: 0.4;
+      }
+      .count {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--mut);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .ex-title {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin-top: 14px;
+      }
+      .ex-meta {
+        font-size: 14px;
+        color: var(--mut);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bio-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .bio-btn {
+        min-height: 56px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--s1);
+        padding: 8px 12px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+      }
+      .bio-btn .k {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      .bio-btn .v {
+        font-size: 15px;
+        font-weight: 550;
+      }
+      .bio-btn .v.none {
+        color: var(--dim);
+        font-weight: 450;
+      }
+
+      .shead,
+      .srow {
+        display: grid;
+        grid-template-columns: 28px 72px 1fr 1fr 48px;
+        gap: 8px;
+        align-items: center;
+      }
+      .shead {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--dim);
+        padding: 10px 2px 0;
+      }
+      .shead span:nth-child(n + 3) {
+        text-align: center;
+      }
+      .sets {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .srow {
+        min-height: 56px;
+        border-radius: 12px;
+      }
+      .srow.done {
+        background: var(--acc-soft);
+      }
+      .sn {
+        font-size: 14px;
+        font-weight: 650;
+        color: var(--mut);
+        text-align: center;
+      }
+      .srow.done .sn {
+        color: var(--acc);
+      }
+      .prev {
+        font-size: 13px;
+        color: var(--dim);
+        font-variant-numeric: tabular-nums;
+      }
+      .in {
+        width: 100%;
+        height: 48px;
+        border-radius: 10px;
+        min-width: 0;
+        background: var(--s2);
+        border: 1px solid var(--line);
+        text-align: center;
+        font-size: 18px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        outline: none;
+      }
+      .in:focus {
+        border-color: var(--acc-line);
+      }
+      .chk {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: var(--s2);
+        border: 1px solid var(--line);
+        color: transparent;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .chk.on {
+        background: var(--acc);
+        border-color: var(--acc);
+        color: var(--acc-ink);
+      }
+
+      /* ---------- Pop-up ---------- */
+      .modal {
+        position: absolute;
+        inset: 0;
+        z-index: 50;
+        background: rgba(0, 0, 0, 0.6);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+      }
+      .modal.on {
+        display: flex;
+      }
+      .pop {
+        width: 100%;
+        background: var(--s1);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      }
+      .pop-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .scale {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .scale-k {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      .tiles {
+        display: grid;
+        gap: 6px;
+      }
+      .tiles.c3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .tiles.c4 {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .tile {
+        min-height: 64px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--s2);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 6px 2px;
+      }
+      .tile b {
+        font-size: 19px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .tile span {
+        font-size: 11px;
+        color: var(--mut);
+      }
+      .tile.on {
+        background: var(--acc-soft);
+        border-color: var(--acc-line);
+      }
+      .tile.on b {
+        color: var(--acc);
+      }
+
+      /* ---------- toast ---------- */
+      .toast {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 84px;
+        z-index: 60;
+        background: #23262a;
+        border-radius: 12px;
+        padding: 10px 14px;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 14px;
+        font-weight: 550;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      }
+      .toast.on {
+        display: flex;
+      }
+      .toast button {
+        border: 0;
+        background: transparent;
+        color: var(--acc);
+        font-weight: 650;
+        font-size: 14px;
+        min-height: 44px;
+        padding: 0 6px;
+      }
+
+      /* ---------- Exercises ---------- */
+      .search {
+        width: 100%;
+        height: 44px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--s1);
+        padding: 0 14px;
+        font-size: 15px;
+        outline: none;
+        margin-top: 14px;
+      }
+      .search::placeholder {
+        color: var(--dim);
+      }
+      .search:focus {
+        border-color: var(--acc-line);
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        margin-top: 10px;
+      }
+      .chips::-webkit-scrollbar {
+        height: 0;
+      }
+      .chip {
+        flex: 0 0 auto;
+        height: 36px;
+        padding: 0 13px;
+        border-radius: 999px;
+        background: var(--s1);
+        border: 1px solid var(--line);
+        color: var(--mut);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .chip.on {
+        background: var(--s3);
+        border-color: var(--dim);
+        color: var(--tx);
+      }
+      .ex-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 60px;
+        padding: 10px 2px;
+        border-bottom: 1px solid var(--line);
+      }
+      .ex-row .n {
+        font-size: 15px;
+        font-weight: 550;
+        line-height: 1.3;
+      }
+      .ex-row .side {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 3px;
+        flex: none;
+        text-align: right;
+      }
+      .ex-row .side span {
+        font-size: 12px;
+        color: var(--mut);
+      }
+      .ex-row .side span.d {
+        color: var(--dim);
+      }
+      .count-line {
+        font-size: 12px;
+        color: var(--dim);
+        margin-top: 10px;
+      }
+
+      /* ---------- Mesocycles (builder step 3) ---------- */
+      .equip {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .eq-chip {
+        min-height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--s1);
+        color: var(--dim);
+        font-size: 12px;
+        font-weight: 550;
+        padding: 0 2px;
+      }
+      .eq-chip.on {
+        background: var(--s3);
+        border-color: var(--dim);
+        color: var(--tx);
+      }
+      .daytabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .daytab {
+        height: 48px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--s1);
+        color: var(--mut);
+        font-size: 16px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .daytab.on {
+        background: var(--s3);
+        border-color: var(--dim);
+        color: var(--tx);
+      }
+      .dayname {
+        margin-top: 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      .dayname .eyebrow {
+        color: var(--dim);
+      }
+
+      .pager {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        overflow: hidden;
+        touch-action: pan-y;
+        margin-top: 12px;
+      }
+      .track {
+        display: flex;
+        height: 100%;
+        transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .track.drag {
+        transition: none;
+      }
+      .page {
+        flex: 0 0 100%;
+        height: 100%;
+        overflow-y: auto;
+        padding: 8px 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        user-select: none;
+      }
+      .page::-webkit-scrollbar {
+        width: 0;
+      }
+
+      .slot {
+        background: var(--s1);
+        border-radius: 14px;
+        min-height: 72px;
+        padding: 10px 8px 10px 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .slot .txt {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .slot .g {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      .slot .n {
+        font-size: 16px;
+        font-weight: 550;
+        line-height: 1.3;
+      }
+      .slot .eq {
+        font-size: 13px;
+        color: var(--mut);
+      }
+      .slot .eq.warn {
+        color: var(--clay);
+      }
+      .x {
+        width: 44px;
+        height: 44px;
+        flex: none;
+        border-radius: 12px;
+        background: var(--s2);
+        border: 1px solid var(--line);
+        color: var(--mut);
+        font-size: 22px;
+        line-height: 1;
+      }
+
+      .empty {
+        border: 1px dashed var(--s3);
+        border-radius: 14px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 72px;
+      }
+      .empty .head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .empty .g {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--mut);
+      }
+      .empty .e {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .sugg {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+      }
+      .sugg::-webkit-scrollbar {
+        height: 0;
+      }
+      .chip-s {
+        flex: 0 0 auto;
+        min-width: 168px;
+        min-height: 52px;
+        border-radius: 12px;
+        background: var(--s2);
+        border: 1px solid var(--line);
+        padding: 8px 12px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+      }
+      .chip-s b {
+        font-size: 14px;
+        font-weight: 550;
+        line-height: 1.25;
+      }
+      .chip-s span {
+        font-size: 12px;
+        color: var(--mut);
+      }
+      .sugg-none {
+        font-size: 13px;
+        color: var(--dim);
+      }
+      .foot {
+        font-size: 12px;
+        color: var(--dim);
+        text-align: center;
+        margin-top: 6px;
+      }
+
+      /* ---------- Progress ---------- */
+      .lifts {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        margin-top: 12px;
+      }
+      .lifts::-webkit-scrollbar {
+        height: 0;
+      }
+      .lift {
+        flex: 0 0 auto;
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 999px;
+        background: var(--s1);
+        border: 1px solid var(--line);
+        color: var(--mut);
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .lift.on {
+        background: var(--s3);
+        border-color: var(--dim);
+        color: var(--tx);
+      }
+      .big {
+        margin-top: 18px;
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+      }
+      .big b {
+        font-size: 40px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .big b small {
+        font-size: 15px;
+        font-weight: 550;
+        color: var(--mut);
+        letter-spacing: 0;
+        margin-left: 4px;
+      }
+      .delta {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--acc);
+        font-variant-numeric: tabular-nums;
+      }
+      .chart {
+        margin-top: 16px;
+      }
+      .chart svg {
+        width: 100%;
+        height: 140px;
+        display: block;
+        overflow: visible;
+      }
+      .xlab {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        font-size: 11px;
+        color: var(--dim);
+        text-align: center;
+        margin-top: 6px;
+      }
+      .sec {
+        margin-top: 26px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .trend {
+        display: grid;
+        grid-template-columns: 84px 1fr 36px;
+        align-items: center;
+        gap: 10px;
+      }
+      .trend .k {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--mut);
+      }
+      .trend .bars {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 5px;
+        height: 32px;
+        align-items: end;
+      }
+      .trend .bars i {
+        display: block;
+        border-radius: 3px;
+        background: var(--s3);
+      }
+      .trend .bars i.last {
+        background: var(--acc);
+      }
+      .trend .v {
+        font-size: 14px;
+        font-weight: 600;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="review" role="group" aria-label="Walkthrough">
+        <button data-jump="today" onclick="go('today')">Today</button>
+        <button data-jump="logger" onclick="startWorkout()">Logger</button>
+        <button data-jump="mesocycles" onclick="go('mesocycles')">
+          Mesocycles
+        </button>
+        <button data-jump="exercises" onclick="go('exercises')">
+          Exercises
+        </button>
+        <button data-jump="progress" onclick="go('progress')">Progress</button>
+      </div>
+      <div class="review-note">
+        Phone viewport 393 × 851 · the chips jump between screens, the tab bar
+        works too.
+      </div>
+
+      <div class="device" id="device">
+        <div class="screens">
+          <!-- ============ TODAY ============ -->
+          <section class="screen on" id="s-today">
+            <header class="top">
+              <h1 id="todayHead"></h1>
+            </header>
+            <div class="body">
+              <ol class="plan" id="planList"></ol>
+            </div>
+            <div class="dock">
+              <button class="btn-primary" onclick="startWorkout()">
+                Start workout
+              </button>
+            </div>
+          </section>
+
+          <!-- ============ LOGGER (no tab bar) ============ -->
+          <section class="screen" id="s-logger">
+            <header class="top" style="padding-bottom: 0">
+              <div class="bar-top">
+                <button
+                  class="icon-btn"
+                  aria-label="Back to Today"
+                  onclick="go('today')"
+                >
+                  ‹
+                </button>
+                <div class="segs" id="segs"></div>
+                <div class="count" id="count"></div>
+              </div>
+              <div class="ex-title">
+                <div class="eyebrow" id="exGroup"></div>
+                <h2 id="exName"></h2>
+                <div class="ex-meta" id="exMeta"></div>
+              </div>
+              <div class="bio-row" id="bioRow"></div>
+            </header>
+            <div class="body" id="logBody"></div>
+            <div class="dock">
+              <button
+                class="btn-primary"
+                id="finishBtn"
+                onclick="finishExercise()"
+              >
+                Finish exercise
+              </button>
+            </div>
+          </section>
+
+          <!-- ============ MESOCYCLES (builder step 3) ============ -->
+          <section class="screen" id="s-mesocycles">
+            <header class="top" style="padding-bottom: 0">
+              <div class="eyebrow">Slots &amp; equipment</div>
+              <h1 style="margin-top: 4px">Upper/Lower Hypertrophy</h1>
+              <div class="equip" id="equip"></div>
+              <div class="daytabs" id="daytabs"></div>
+              <div class="dayname"><h2 id="dayTitle"></h2></div>
+            </header>
+            <div class="pager" id="pager">
+              <div class="track" id="track"></div>
+            </div>
+          </section>
+
+          <!-- ============ EXERCISES ============ -->
+          <section class="screen" id="s-exercises">
+            <header class="top" style="padding-bottom: 6px">
+              <h1>Exercises</h1>
+              <input
+                class="search"
+                id="q"
+                type="search"
+                placeholder="Search"
+                autocomplete="off"
+              />
+              <div class="chips" id="gchips"></div>
+              <div class="chips" id="echips"></div>
+            </header>
+            <div class="body" style="padding-top: 0">
+              <div class="count-line" id="exCount"></div>
+              <div id="exList"></div>
+            </div>
+          </section>
+
+          <!-- ============ PROGRESS ============ -->
+          <section class="screen" id="s-progress">
+            <header class="top" style="padding-bottom: 0">
+              <h1>Progress</h1>
+              <div class="lifts" id="lifts"></div>
+              <div class="big">
+                <b id="e1rm"></b><span class="delta" id="delta"></span>
+              </div>
+            </header>
+            <div class="body">
+              <div class="chart">
+                <div id="chartSvg"></div>
+                <div class="xlab">
+                  <span>W1</span><span>W2</span><span>W3</span><span>W4</span
+                  ><span>W5</span><span>W6</span>
+                </div>
+              </div>
+              <div class="sec">
+                <div class="eyebrow">Biofeedback</div>
+                <div id="trends"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <nav class="tabbar" id="tabbar">
+          <button class="tab on" data-tab="today" onclick="go('today')">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 11l8-7 8 7" />
+              <path d="M6 10v10h12V10" /></svg
+            >Today
+          </button>
+          <button class="tab" data-tab="mesocycles" onclick="go('mesocycles')">
+            <svg viewBox="0 0 24 24">
+              <rect x="4" y="5" width="16" height="15" rx="2.5" />
+              <path d="M4 10h16M9 3v4M15 3v4" /></svg
+            >Mesocycles
+          </button>
+          <button class="tab" data-tab="exercises" onclick="go('exercises')">
+            <svg viewBox="0 0 24 24"><path d="M6 7h12M6 12h12M6 17h8" /></svg
+            >Exercises
+          </button>
+          <button class="tab" data-tab="progress" onclick="go('progress')">
+            <svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-8" /></svg
+            >Progress
+          </button>
+        </nav>
+
+        <div
+          class="modal"
+          id="modal"
+          onclick="if (event.target === this) closeModal();"
+        >
+          <div class="pop" id="pop"></div>
+        </div>
+
+        <div class="toast" id="toast">
+          <span id="toastMsg"></span>
+          <button id="toastAct" style="display: none"></button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /* ---------- Sample data ---------- */
+      const SCALES = {
+        soreness: {
+          label: 'Soreness',
+          range: '1–4',
+          opts: [
+            [1, 'Very sore'],
+            [2, 'Sore'],
+            [3, 'Fading'],
+            [4, 'Fresh'],
+          ],
+        },
+        joint: {
+          label: 'Joint pain',
+          range: '0–2',
+          opts: [
+            [0, 'None'],
+            [1, 'Mild'],
+            [2, 'Sharp'],
+          ],
+        },
+        pump: {
+          label: 'Pump',
+          range: '1–3',
+          opts: [
+            [1, 'Low'],
+            [2, 'Good'],
+            [3, 'Great'],
+          ],
+        },
+        work: {
+          label: 'Workload',
+          range: '1–4',
+          opts: [
+            [1, 'Easy'],
+            [2, 'Solid'],
+            [3, 'Hard'],
+            [4, 'Max'],
+          ],
+        },
+      };
+
+      const MESO = 'Upper/Lower Hypertrophy';
+      const TODAY_INDEX = 2; /* DAY 3 of 4 */
+
+      const EQUIP_NAME = {
+        B: 'Barbell',
+        D: 'Dumbbell',
+        C: 'Cable',
+        M: 'Machine',
+        W: 'Bodyweight',
+      };
+      const CATALOG_TXT = `
+Barbell Bench Press|Chest|B
+Incline Barbell Bench Press|Chest|B
+Decline Barbell Bench Press|Chest|B
+Dumbbell Bench Press|Chest|D
+Incline Dumbbell Press|Chest|D
+Decline Dumbbell Press|Chest|D
+Dumbbell Fly|Chest|D
+Cable Fly|Chest|C
+Low-to-High Cable Fly|Chest|C
+Machine Chest Press|Chest|M
+Pec Deck Fly|Chest|M
+Push-Up|Chest|W
+Lat Pulldown|Back|C
+Close-Grip Lat Pulldown|Back|C
+Straight-Arm Pulldown|Back|C
+Pull-Up|Back|W
+Chin-Up|Back|W
+Assisted Pull-Up|Back|M
+Seated Cable Row|Back|C
+Barbell Row|Back|B
+Pendlay Row|Back|B
+Chest-Supported Dumbbell Row|Back|D
+One-Arm Dumbbell Row|Back|D
+Dumbbell Pullover|Back|D
+Iso Machine Row|Back|M
+High Row|Back|M
+Seated Dumbbell Shoulder Press|Shoulders|D
+Standing Dumbbell Press|Shoulders|D
+Arnold Press|Shoulders|D
+Dumbbell Front Raise|Shoulders|D
+Barbell Overhead Press|Shoulders|B
+Landmine Press|Shoulders|B
+Machine Shoulder Press|Shoulders|M
+Cable Front Raise|Shoulders|C
+Cable Lateral Raise|Side Delts|C
+Lean-Away Cable Lateral Raise|Side Delts|C
+Cable Upright Row|Side Delts|C
+Dumbbell Lateral Raise|Side Delts|D
+Seated Dumbbell Lateral Raise|Side Delts|D
+Machine Lateral Raise|Side Delts|M
+Rear Delt Pec Deck|Rear Delts|M
+Seated Reverse Fly|Rear Delts|M
+Reverse Cable Fly|Rear Delts|C
+Face Pull|Rear Delts|C
+Dumbbell Rear Delt Fly|Rear Delts|D
+Barbell Curl|Biceps|B
+EZ-Bar Curl|Biceps|B
+Incline Dumbbell Curl|Biceps|D
+Dumbbell Hammer Curl|Biceps|D
+Concentration Curl|Biceps|D
+Cable Curl|Biceps|C
+Bayesian Cable Curl|Biceps|C
+Preacher Curl|Biceps|M
+Cable Pushdown|Triceps|C
+Rope Pushdown|Triceps|C
+Overhead Cable Extension|Triceps|C
+Dumbbell Overhead Extension|Triceps|D
+EZ-Bar Skullcrusher|Triceps|B
+Close-Grip Bench Press|Triceps|B
+Machine Triceps Extension|Triceps|M
+Dips|Triceps|W
+Diamond Push-Up|Triceps|W
+High Bar Back Squat|Quads|B
+Low Bar Back Squat|Quads|B
+Front Squat|Quads|B
+Hack Squat|Quads|M
+Leg Press|Quads|M
+Leg Extension|Quads|M
+Goblet Squat|Quads|D
+Dumbbell Bulgarian Split Squat|Quads|D
+Walking Lunge|Quads|D
+Bodyweight Squat|Quads|W
+Sissy Squat|Quads|W
+Romanian Deadlift|Hamstrings|B
+Stiff-Leg Deadlift|Hamstrings|B
+Dumbbell Romanian Deadlift|Hamstrings|D
+Seated Leg Curl|Hamstrings|M
+Lying Leg Curl|Hamstrings|M
+Cable Pull-Through|Hamstrings|C
+Glute-Ham Raise|Hamstrings|W
+Nordic Hamstring Curl|Hamstrings|W
+Hip Thrust|Glutes|B
+Dumbbell Hip Thrust|Glutes|D
+Cable Kickback|Glutes|C
+Hip Abduction Machine|Glutes|M
+Glute Bridge|Glutes|W
+Back Extension|Glutes|W
+Standing Calf Raise|Calves|M
+Seated Calf Raise|Calves|M
+Leg Press Calf Raise|Calves|M
+Dumbbell Standing Calf Raise|Calves|D
+Barbell Calf Raise|Calves|B
+Single-Leg Calf Raise|Calves|W
+Cable Crunch|Abs|C
+Machine Crunch|Abs|M
+Hanging Leg Raise|Abs|W
+Ab Wheel Rollout|Abs|W
+Decline Sit-Up|Abs|W
+Wrist Curl|Forearms|B
+Reverse Wrist Curl|Forearms|B
+Dumbbell Wrist Curl|Forearms|D
+Farmer's Carry|Forearms|D
+`;
+      const CATALOG = CATALOG_TXT.trim()
+        .split('\n')
+        .map((line) => {
+          const [name, group, code] = line.split('|');
+          return { name, group, equip: EQUIP_NAME[code] };
+        });
+      const GROUPS = ['All', ...new Set(CATALOG.map((e) => e.group))];
+      const EQUIPS_ALL = [
+        'All',
+        'Barbell',
+        'Dumbbell',
+        'Cable',
+        'Machine',
+        'Bodyweight',
+      ];
+
+      /* Mesocycle: 4 training days per week, Upper/Lower split. */
+      const DAY_NAMES = ['Upper A', 'Lower A', 'Upper B', 'Lower B'];
+      const TEMPLATE = [
+        [
+          { group: 'Chest', name: 'Barbell Bench Press', equip: 'Barbell' },
+          { group: 'Back', name: 'Lat Pulldown', equip: 'Cable' },
+          {
+            group: 'Shoulders',
+            name: 'Seated Dumbbell Shoulder Press',
+            equip: 'Dumbbell',
+          },
+          { group: 'Triceps', name: 'Cable Pushdown', equip: 'Cable' },
+        ],
+        [
+          { group: 'Quads', name: 'High Bar Back Squat', equip: 'Barbell' },
+          { group: 'Hamstrings', name: 'Romanian Deadlift', equip: 'Barbell' },
+          { group: 'Quads', name: 'Leg Press', equip: 'Machine' },
+          { group: 'Calves', name: 'Standing Calf Raise', equip: 'Machine' },
+        ],
+        [
+          { group: 'Chest', name: 'Incline Dumbbell Press', equip: 'Dumbbell' },
+          { group: 'Back', name: 'Seated Cable Row', equip: 'Cable' },
+          { group: 'Side Delts', name: 'Cable Lateral Raise', equip: 'Cable' },
+          {
+            group: 'Triceps',
+            name: 'Overhead Cable Extension',
+            equip: 'Cable',
+          },
+        ],
+        [
+          { group: 'Quads', name: 'Hack Squat', equip: 'Machine' },
+          { group: 'Hamstrings', name: 'Lying Leg Curl', equip: 'Machine' },
+          { group: 'Glutes', name: 'Hip Thrust', equip: 'Barbell' },
+          { group: 'Calves', name: 'Seated Calf Raise', equip: 'Machine' },
+        ],
+      ];
+
+      const POOL = {
+        Chest: [
+          ['Incline Dumbbell Press', 'Dumbbell'],
+          ['Machine Chest Press', 'Machine'],
+          ['Cable Fly', 'Cable'],
+          ['Incline Barbell Bench Press', 'Barbell'],
+        ],
+        Back: [
+          ['Seated Cable Row', 'Cable'],
+          ['Iso Machine Row', 'Machine'],
+          ['Chest-Supported Dumbbell Row', 'Dumbbell'],
+          ['Barbell Row', 'Barbell'],
+        ],
+        Shoulders: [
+          ['Machine Shoulder Press', 'Machine'],
+          ['Barbell Overhead Press', 'Barbell'],
+          ['Arnold Press', 'Dumbbell'],
+        ],
+        'Side Delts': [
+          ['Dumbbell Lateral Raise', 'Dumbbell'],
+          ['Machine Lateral Raise', 'Machine'],
+          ['Lean-Away Cable Lateral Raise', 'Cable'],
+        ],
+        Triceps: [
+          ['Rope Pushdown', 'Cable'],
+          ['Dumbbell Overhead Extension', 'Dumbbell'],
+          ['EZ-Bar Skullcrusher', 'Barbell'],
+          ['Machine Triceps Extension', 'Machine'],
+        ],
+        Quads: [
+          ['Hack Squat', 'Machine'],
+          ['Goblet Squat', 'Dumbbell'],
+          ['Leg Extension', 'Machine'],
+          ['Low Bar Back Squat', 'Barbell'],
+        ],
+        Hamstrings: [
+          ['Seated Leg Curl', 'Machine'],
+          ['Stiff-Leg Deadlift', 'Barbell'],
+          ['Dumbbell Romanian Deadlift', 'Dumbbell'],
+          ['Cable Pull-Through', 'Cable'],
+        ],
+        Glutes: [
+          ['Dumbbell Hip Thrust', 'Dumbbell'],
+          ['Cable Kickback', 'Cable'],
+          ['Hip Abduction Machine', 'Machine'],
+        ],
+        Calves: [
+          ['Seated Calf Raise', 'Machine'],
+          ['Dumbbell Standing Calf Raise', 'Dumbbell'],
+          ['Barbell Calf Raise', 'Barbell'],
+        ],
+      };
+
+      /* Sample logged targets + last-session loads, keyed by exercise name. */
+      const SAMPLE = {
+        'Incline Dumbbell Press': {
+          t: ['70', '8', '2'],
+          last: ['65 × 8', '65 × 8', '65 × 7', '65 × 7'],
+        },
+        'Seated Cable Row': {
+          t: ['120', '10', '2'],
+          last: ['110 × 10', '110 × 10', '110 × 9'],
+        },
+        'Cable Lateral Raise': {
+          t: ['25', '15', '1'],
+          last: ['20 × 15', '20 × 15', '20 × 14'],
+        },
+        'Overhead Cable Extension': {
+          t: ['55', '12', '1'],
+          last: ['50 × 12', '50 × 12', '50 × 11'],
+        },
+      };
+
+      const profile = {
+        Barbell: true,
+        Dumbbell: true,
+        Cable: true,
+        Machine: true,
+        Bodyweight: false,
+      };
+
+      /* Mesocycle state */
+      let days = TEMPLATE.map((t) => t.map((s) => ({ ...s })));
+      let day = 0;
+      let lastRemoved = null;
+      const emptyGroup = {};
+
+      /* Logger state (rebuilt on each workout start) */
+      let LOG = [];
+      let logIdx = 0;
+
+      const PROG = {
+        bench: {
+          name: 'Incline Dumbbell Press',
+          vals: [58, 60, 62, 63, 65, 67],
+        },
+        row: { name: 'Seated Cable Row', vals: [120, 124, 126, 130, 133, 137] },
+        pulldown: {
+          name: 'Lat Pulldown',
+          vals: [150, 153, 155, 159, 162, 165],
+        },
+      };
+      const TRENDS = [
+        { k: 'Soreness', max: 4, vals: [2.1, 2.4, 2.6, 2.9, 3.1, 3.0] },
+        { k: 'Joint pain', max: 2, vals: [0.2, 0.3, 0.1, 0.4, 0.2, 0.3] },
+        { k: 'Pump', max: 3, vals: [2.2, 2.4, 2.5, 2.6, 2.7, 2.8] },
+        { k: 'Workload', max: 4, vals: [2.6, 2.8, 3.0, 3.1, 3.3, 3.2] },
+      ];
+
+      const $ = (s) => document.querySelector(s);
+      const esc = (s) =>
+        String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/"/g, '&quot;');
+
+      /* ---------- Navigation ---------- */
+      function go(id) {
+        document
+          .querySelectorAll('.screen')
+          .forEach((s) => s.classList.toggle('on', s.id === 's-' + id));
+        const tabFor = {
+          today: 'today',
+          logger: 'today',
+          mesocycles: 'mesocycles',
+          exercises: 'exercises',
+          progress: 'progress',
+        }[id];
+        document
+          .querySelectorAll('.tab')
+          .forEach((t) => t.classList.toggle('on', t.dataset.tab === tabFor));
+        document.getElementById('tabbar').style.display =
+          id === 'logger' ? 'none' : 'flex';
+        document
+          .querySelectorAll('.review button')
+          .forEach((b) => b.classList.toggle('on', b.dataset.jump === id));
+        closeModal();
+        if (id === 'today') renderToday();
+        if (id === 'mesocycles') renderMesocycles();
+        if (id === 'exercises') renderExercises();
+        if (id === 'progress') renderProgress();
+      }
+
+      function toast(msg, action) {
+        $('#toastMsg').textContent = msg;
+        const b = $('#toastAct');
+        if (action) {
+          b.style.display = '';
+          b.textContent = action.label;
+          b.onclick = () => {
+            action.fn();
+            hideToast();
+          };
+        } else b.style.display = 'none';
+        $('#toast').classList.add('on');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(hideToast, 2800);
+      }
+      function hideToast() {
+        $('#toast').classList.remove('on');
+      }
+
+      /* ---------- Today ---------- */
+      function renderToday() {
+        $('#todayHead').innerHTML =
+          `<span class="acc">DAY ${TODAY_INDEX + 1} of ${DAY_NAMES.length}</span> — ${MESO}`;
+        const slots = days[TODAY_INDEX].filter(Boolean);
+        $('#planList').innerHTML = slots
+          .map(
+            (s) =>
+              `<li><span class="g">${esc(s.group)}</span><span class="n">${esc(s.name)}</span></li>`
+          )
+          .join('');
+      }
+
+      /* ---------- Logger ---------- */
+      function makeLogEx(s) {
+        const S = SAMPLE[s.name];
+        const t = S ? S.t : ['—', '—', '2'];
+        const n = S ? S.last.length : 3;
+        return {
+          group: s.group,
+          name: s.name,
+          equip: s.equip,
+          target: t,
+          pre: null,
+          post: null,
+          sets: Array.from({ length: n }, (_, i) => ({
+            prev: S ? S.last[i] : '—',
+            w: S ? t[0] : '',
+            r: S ? t[1] : '',
+            done: false,
+          })),
+        };
+      }
+
+      function startWorkout() {
+        const slots = days[TODAY_INDEX].filter(Boolean);
+        if (!slots.length) {
+          toast('No exercises in this day');
+          go('mesocycles');
+          return;
+        }
+        LOG = slots.map(makeLogEx);
+        logIdx = 0;
+        go('logger');
+        renderLogger();
+        if (!LOG[logIdx].pre) openPop('pre');
+      }
+
+      function renderLogger() {
+        const ex = LOG[logIdx];
+        $('#segs').innerHTML = LOG.map(
+          (_, i) =>
+            `<i class="${i < logIdx ? 'on' : i === logIdx ? 'cur' : ''}"></i>`
+        ).join('');
+        $('#count').textContent = `${logIdx + 1} / ${LOG.length}`;
+        $('#exGroup').textContent = ex.group;
+        $('#exName').textContent = ex.name;
+        $('#exMeta').textContent =
+          `${ex.target[0]} lb × ${ex.target[1]} · ${ex.target[2]} RIR`;
+
+        const pre = ex.pre
+          ? SCALES.soreness.opts.find((o) => o[0] === ex.pre.soreness)[1]
+          : null;
+        const post = ex.post
+          ? SCALES.pump.opts.find((o) => o[0] === ex.post.pump)[1]
+          : null;
+        $('#bioRow').innerHTML = `
+    <button class="bio-btn" onclick="openPop('pre')">
+      <span class="k">Pre</span>
+      <span class="v ${pre ? '' : 'none'}">${pre ? esc(pre) : 'Log'}</span>
+    </button>
+    <button class="bio-btn" onclick="openPop('post')">
+      <span class="k">Post</span>
+      <span class="v ${post ? '' : 'none'}">${post ? esc(post) : 'Log'}</span>
+    </button>`;
+
+        $('#logBody').innerHTML = `
+    <div class="shead"><span>#</span><span>Last</span><span>lb</span><span>Reps</span><span></span></div>
+    <div class="sets">
+      ${ex.sets
+        .map(
+          (s, i) => `
+        <div class="srow ${s.done ? 'done' : ''}">
+          <span class="sn">${i + 1}</span>
+          <span class="prev">${esc(s.prev)}</span>
+          <input class="in" inputmode="decimal" value="${esc(s.w)}" data-k="w" data-i="${i}" aria-label="Set ${i + 1} weight">
+          <input class="in" inputmode="numeric" value="${esc(s.r)}" data-k="r" data-i="${i}" aria-label="Set ${i + 1} reps">
+          <button class="chk ${s.done ? 'on' : ''}" data-i="${i}" aria-label="Complete set ${i + 1}">✓</button>
+        </div>`
+        )
+        .join('')}
+    </div>
+    <button class="btn-ghost" id="addSet" style="margin-top:8px">+ Set</button>`;
+
+        $('#finishBtn').textContent =
+          logIdx === LOG.length - 1 ? 'Finish workout' : 'Finish exercise';
+      }
+
+      $('#logBody').addEventListener('input', (e) => {
+        if (!e.target.matches('.in')) return;
+        LOG[logIdx].sets[+e.target.dataset.i][e.target.dataset.k] =
+          e.target.value;
+      });
+      $('#logBody').addEventListener('click', (e) => {
+        const chk = e.target.closest('.chk');
+        if (chk) {
+          const s = LOG[logIdx].sets[+chk.dataset.i];
+          s.done = !s.done;
+          renderLogger();
+          return;
+        }
+        if (e.target.closest('#addSet')) {
+          const sets = LOG[logIdx].sets;
+          const last = sets[sets.length - 1];
+          sets.push({ prev: '—', w: last.w, r: last.r, done: false });
+          renderLogger();
+        }
+      });
+
+      function finishExercise() {
+        openPop('post');
+      }
+
+      /* ---------- Pop-ups (biofeedback) ---------- */
+      let draft = null;
+      let popKind = null;
+
+      function openPop(kind) {
+        popKind = kind;
+        const ex = LOG[logIdx];
+        draft = { ...(kind === 'pre' ? ex.pre : ex.post) };
+        renderPop();
+        $('#modal').classList.add('on');
+      }
+
+      function renderPop() {
+        const ex = LOG[logIdx];
+        const isPre = popKind === 'pre';
+        const keys = isPre ? ['soreness'] : ['joint', 'pump', 'work'];
+        const heading = isPre ? `${ex.group} recovery` : ex.name;
+        const ready = keys.every((k) => draft[k] !== undefined);
+        $('#pop').innerHTML = `
+    <div class="pop-head">
+      <div>
+        <div class="eyebrow acc">${isPre ? 'Pre' : 'Post'}</div>
+        <h2 style="margin-top:4px">${esc(heading)}</h2>
+      </div>
+      <button class="icon-btn" aria-label="Close" onclick="closeModal()">×</button>
+    </div>
+    ${keys
+      .map((k) => {
+        const sc = SCALES[k];
+        return `
+      <div class="scale">
+        <div class="scale-k">${sc.label} · ${sc.range}</div>
+        <div class="tiles ${sc.opts.length === 4 ? 'c4' : 'c3'}">
+          ${sc.opts
+            .map(
+              ([v, l]) => `
+            <button class="tile ${draft[k] === v ? 'on' : ''}" onclick="pickScale('${k}', ${v})">
+              <b>${v}</b><span>${l}</span>
+            </button>`
+            )
+            .join('')}
+        </div>
+      </div>`;
+      })
+      .join('')}
+    <button class="btn-primary" ${ready ? '' : 'disabled'} onclick="savePop()">${isPre ? 'Save' : 'Save & next'}</button>
+  `;
+      }
+
+      function pickScale(k, v) {
+        draft[k] = v;
+        renderPop();
+      }
+
+      function savePop() {
+        const ex = LOG[logIdx];
+        if (popKind === 'pre') {
+          ex.pre = { ...draft };
+          closeModal();
+          renderLogger();
+          return;
+        }
+        ex.post = { ...draft };
+        closeModal();
+        if (logIdx === LOG.length - 1) {
+          toast('Workout saved');
+          go('today');
+          return;
+        }
+        logIdx++;
+        renderLogger();
+        if (!LOG[logIdx].pre) openPop('pre');
+      }
+
+      function closeModal() {
+        $('#modal').classList.remove('on');
+      }
+
+      /* ---------- Mesocycles (builder step 3) ---------- */
+      function renderMesocycles() {
+        $('#equip').innerHTML = EQUIPS_ALL.slice(1)
+          .map(
+            (e) =>
+              `<button class="eq-chip ${profile[e] ? 'on' : ''}" data-eq="${e}">${e}</button>`
+          )
+          .join('');
+        $('#daytabs').innerHTML = DAY_NAMES.map(
+          (_, i) =>
+            `<button class="daytab" data-d="${i}" aria-label="Day ${i + 1}">${i + 1}</button>`
+        ).join('');
+        $('#track').innerHTML = DAY_NAMES.map(
+          (_, i) => `<div class="page" data-p="${i}"></div>`
+        ).join('');
+        DAY_NAMES.forEach((_, i) => renderPage(i));
+        placeTrack(false);
+      }
+
+      function renderPage(i) {
+        const slots = days[i];
+        const names = slots.filter(Boolean).map((s) => s.name);
+        const page = document.querySelector(`.page[data-p="${i}"]`);
+        page.innerHTML =
+          slots
+            .map((s, si) => {
+              if (s) {
+                const ok = profile[s.equip];
+                return `
+        <div class="slot">
+          <div class="txt">
+            <span class="g">${esc(s.group)}</span>
+            <span class="n">${esc(s.name)}</span>
+            <span class="eq ${ok ? '' : 'warn'}">${esc(s.equip)}${ok ? '' : ' · not in profile'}</span>
+          </div>
+          <button class="x" aria-label="Remove ${esc(s.name)}" data-rm="${si}">×</button>
+        </div>`;
+              }
+              const g = emptyGroup[i + ':' + si] || TEMPLATE[i][si].group;
+              const cands = (POOL[g] || [])
+                .filter(([n, e]) => profile[e] && !names.includes(n))
+                .slice(0, 3);
+              return `
+      <div class="empty">
+        <div class="head"><span class="g">${esc(g)}</span><span class="e">Empty</span></div>
+        ${
+          cands.length
+            ? `<div class="sugg">${cands
+                .map(
+                  ([n, e]) =>
+                    `<button class="chip-s" data-fill="${si}" data-n="${esc(n)}" data-e="${e}"><b>${esc(n)}</b><span>${e}</span></button>`
+                )
+                .join('')}</div>`
+            : `<div class="sugg-none">No ${g.toLowerCase()} options with this equipment</div>`
+        }
+      </div>`;
+            })
+            .join('') +
+          `<div class="foot">${slots.filter(Boolean).length} of ${slots.length} filled</div>`;
+      }
+
+      function placeTrack(animate) {
+        const t = $('#track');
+        t.classList.toggle('drag', !animate);
+        t.style.transform = `translateX(${-day * 100}%)`;
+        $('#dayTitle').innerHTML =
+          `<span class="eyebrow" style="margin-right:8px">Day ${day + 1}</span>${DAY_NAMES[day]}`;
+        document
+          .querySelectorAll('.daytab')
+          .forEach((b, i) => b.classList.toggle('on', i === day));
+      }
+
+      function goDay(i) {
+        if (i < 0 || i >= DAY_NAMES.length) return;
+        day = i;
+        placeTrack(true);
+      }
+
+      $('#equip').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-eq]');
+        if (!b) return;
+        const eq = b.dataset.eq;
+        if (profile[eq] && Object.values(profile).filter(Boolean).length === 1)
+          return;
+        profile[eq] = !profile[eq];
+        renderMesocycles();
+      });
+
+      $('#daytabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-d]');
+        if (b) goDay(+b.dataset.d);
+      });
+
+      $('#track').addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-rm]');
+        if (rm) {
+          const si = +rm.dataset.rm;
+          const d = day;
+          const slot = days[d][si];
+          emptyGroup[d + ':' + si] = slot.group;
+          days[d][si] = null;
+          lastRemoved = { d, si, slot };
+          renderPage(d);
+          toast(`Removed ${slot.name}`, {
+            label: 'Undo',
+            fn: () => {
+              days[lastRemoved.d][lastRemoved.si] = lastRemoved.slot;
+              renderPage(lastRemoved.d);
+            },
+          });
+          return;
+        }
+        const f = e.target.closest('[data-fill]');
+        if (f) {
+          const si = +f.dataset.fill;
+          const g = emptyGroup[day + ':' + si] || TEMPLATE[day][si].group;
+          days[day][si] = { group: g, name: f.dataset.n, equip: f.dataset.e };
+          renderPage(day);
+        }
+      });
+
+      /* Swipe between days: primary navigation. */
+      (function () {
+        const pager = $('#pager');
+        let startX = 0,
+          startY = 0,
+          dx = 0,
+          dragging = false,
+          horizontal = false;
+        pager.addEventListener('pointerdown', (e) => {
+          startX = e.clientX;
+          startY = e.clientY;
+          dx = 0;
+          dragging = true;
+          horizontal = false;
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        });
+        function onMove(e) {
+          if (!dragging) return;
+          dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (!horizontal) {
+            if (Math.abs(dx) < 8) return;
+            if (Math.abs(dy) > Math.abs(dx)) {
+              dragging = false;
+              return;
+            }
+            horizontal = true;
+          }
+          const atEdge =
+            (day === 0 && dx > 0) || (day === DAY_NAMES.length - 1 && dx < 0);
+          const off = atEdge ? dx * 0.3 : dx;
+          const t = $('#track');
+          t.classList.add('drag');
+          t.style.transform = `translateX(calc(${-day * 100}% + ${off}px))`;
+        }
+        function onUp() {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          const wasHorizontal = horizontal;
+          dragging = false;
+          horizontal = false;
+          if (!wasHorizontal) return;
+          if (dx < -40) goDay(day + 1);
+          else if (dx > 40) goDay(day - 1);
+          else placeTrack(true);
+        }
+      })();
+
+      /* ---------- Exercises catalog ---------- */
+      let gFilter = 'All',
+        eFilter = 'All',
+        query = '';
+
+      function renderExercises() {
+        $('#gchips').innerHTML = GROUPS.map(
+          (g) =>
+            `<button class="chip ${g === gFilter ? 'on' : ''}" data-g="${esc(g)}">${esc(g)}</button>`
+        ).join('');
+        $('#echips').innerHTML = EQUIPS_ALL.map(
+          (e) =>
+            `<button class="chip ${e === eFilter ? 'on' : ''}" data-e="${e}">${e}</button>`
+        ).join('');
+        const q = query.trim().toLowerCase();
+        const rows = CATALOG.filter(
+          (x) =>
+            (gFilter === 'All' || x.group === gFilter) &&
+            (eFilter === 'All' || x.equip === eFilter) &&
+            (!q || x.name.toLowerCase().includes(q))
+        );
+        $('#exCount').textContent = `${rows.length} exercises`;
+        $('#exList').innerHTML = rows
+          .map(
+            (x) => `
+    <div class="ex-row">
+      <span class="n">${esc(x.name)}</span>
+      <div class="side"><span>${esc(x.group)}</span><span class="d">${x.equip}</span></div>
+    </div>`
+          )
+          .join('');
+      }
+
+      $('#q').addEventListener('input', (e) => {
+        query = e.target.value;
+        renderExercises();
+      });
+      $('#gchips').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-g]');
+        if (!b) return;
+        gFilter = b.dataset.g;
+        renderExercises();
+      });
+      $('#echips').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-e]');
+        if (!b) return;
+        eFilter = b.dataset.e;
+        renderExercises();
+      });
+
+      /* ---------- Progress ---------- */
+      let lift = 'bench';
+
+      function renderProgress() {
+        $('#lifts').innerHTML = Object.entries(PROG)
+          .map(
+            ([k, v]) =>
+              `<button class="lift ${k === lift ? 'on' : ''}" data-lift="${k}">${esc(v.name)}</button>`
+          )
+          .join('');
+        const v = PROG[lift].vals;
+        const last = v[v.length - 1];
+        $('#e1rm').innerHTML = `${last}<small>lb e1RM</small>`;
+        $('#delta').textContent = `+${last - v[0]} lb`;
+        $('#chartSvg').innerHTML = lineChart(v);
+        $('#trends').innerHTML = TRENDS.map((t) => {
+          const latest = t.vals[t.vals.length - 1];
+          return `
+      <div class="trend">
+        <span class="k">${t.k}</span>
+        <div class="bars">${t.vals
+          .map(
+            (x, i) =>
+              `<i class="${i === t.vals.length - 1 ? 'last' : ''}" style="height:${Math.max(8, (x / t.max) * 100)}%"></i>`
+          )
+          .join('')}</div>
+        <span class="v">${latest.toFixed(1)}</span>
+      </div>`;
+        }).join('');
+      }
+
+      function lineChart(vals) {
+        const W = 345,
+          H = 140,
+          P = 12;
+        const min = Math.min(...vals) - 4,
+          max = Math.max(...vals) + 4;
+        const x = (i) => P + (i * (W - 2 * P)) / (vals.length - 1);
+        const y = (v) => H - P - ((v - min) / (max - min)) * (H - 2 * P);
+        const pts = vals.map((v, i) => [x(i), y(v)]);
+        const d = pts
+          .map(
+            (p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)
+          )
+          .join(' ');
+        const dots = pts
+          .map((p, i) => {
+            const last = i === pts.length - 1;
+            return `<circle cx="${p[0]}" cy="${p[1]}" r="${last ? 5 : 3}" fill="${last ? '#9bb3a2' : '#262a2e'}" stroke="${last ? '#9bb3a2' : '#868a8f'}" stroke-width="1.5"/>`;
+          })
+          .join('');
+        return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#2a2e32"/>
+    <path d="${d}" fill="none" stroke="#e2e0da" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dots}
+  </svg>`;
+      }
+
+      $('#lifts').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-lift]');
+        if (!b) return;
+        lift = b.dataset.lift;
+        renderProgress();
+      });
+
+      renderToday();
+    </script>
+  </body>
+</html>

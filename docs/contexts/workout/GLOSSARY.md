@@ -23,7 +23,7 @@ A single scheduled training day inside a **Microcycle** containing an ordered li
 _Avoid_: Workout session, training day, day template
 
 **Exercise Slot**:
-A position within a **Workout** targeting a specific **Muscle Group** and assigned a concrete **Exercise**, holding an ordered list of **Set Rows** for that week.
+A position within a **Workout** targeting a specific **Muscle Group** and assigned a concrete **Exercise**, holding an ordered list of **Set Rows** for that week. While building a **Mesocycle**, the user can remove any slot by choice—leaving it out of the plan or replacing its **Exercise** with a different one.
 _Avoid_: Exercise entry, workout item
 
 **Set Row**:

@@ -672,6 +672,102 @@ export function autoFillExerciseSlots(
   });
 }
 
+export interface RemoveExerciseSlotFromDraftWorkoutInput {
+  readonly dayNumber: number;
+  readonly slotId: string;
+}
+
+// Build-time slot removal: unlike soft-deleting a persisted entity, the slot is
+// dropped outright from the draft schedule and the remaining slots compact to
+// contiguous orderIndex, so a user-removed slot never reaches the materialized
+// plan. Returns the input array unchanged when the day or slot does not exist.
+export function removeExerciseSlotFromDraftWorkout(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  input: RemoveExerciseSlotFromDraftWorkoutInput
+): readonly DraftScheduledWorkout[] {
+  const targetWorkout = draftWorkouts.find(
+    (d) => d.dayNumber === input.dayNumber
+  );
+  if (
+    !targetWorkout ||
+    !targetWorkout.slots.some((s) => s.id === input.slotId)
+  ) {
+    return draftWorkouts;
+  }
+
+  return draftWorkouts.map((workout) => {
+    if (workout.dayNumber !== input.dayNumber) {
+      return workout;
+    }
+
+    let nextOrderIndex = 1;
+    const slots: DraftExerciseSlot[] = workout.slots
+      .filter((s) => s.id !== input.slotId)
+      .map((s) => ({
+        ...s,
+        orderIndex: nextOrderIndex++,
+      }));
+
+    return { ...workout, slots };
+  });
+}
+
+export interface ReplaceExerciseInDraftSlotInput {
+  readonly dayNumber: number;
+  readonly slotId: string;
+  readonly newExerciseId: string;
+  readonly exercises?: readonly Exercise[];
+}
+
+// Build-time exercise replacement: the slot keeps its identity, position, and
+// planned set counts, while its muscleGroup realigns to the replacement
+// Exercise's Primary Muscle Group so the slot targets what its new Exercise
+// trains. Returns the input array unchanged when the day or slot does not
+// exist or the slot already holds the requested Exercise.
+export function replaceExerciseInDraftSlot(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  input: ReplaceExerciseInDraftSlotInput
+): readonly DraftScheduledWorkout[] {
+  const catalog = input.exercises ?? SEEDED_EXERCISES;
+
+  const targetWorkout = draftWorkouts.find(
+    (d) => d.dayNumber === input.dayNumber
+  );
+  const targetSlot = targetWorkout?.slots.find((s) => s.id === input.slotId);
+
+  if (!targetWorkout || !targetSlot) {
+    return draftWorkouts;
+  }
+
+  if (targetSlot.exerciseId === input.newExerciseId) {
+    return draftWorkouts;
+  }
+
+  const replacementExercise = catalog.find(
+    (ex) => ex.id === input.newExerciseId
+  );
+
+  return draftWorkouts.map((workout) => {
+    if (workout.dayNumber !== input.dayNumber) {
+      return workout;
+    }
+
+    const slots = workout.slots.map((slot) => {
+      if (slot.id !== input.slotId) {
+        return slot;
+      }
+      return {
+        ...slot,
+        exerciseId: input.newExerciseId,
+        muscleGroup:
+          replacementExercise?.primaryMuscleGroup ?? slot.muscleGroup,
+      };
+    });
+
+    return { ...workout, slots };
+  });
+}
+
 export interface CreateMaterializedMesocycleInput {
   readonly id?: string;
   readonly name: string;

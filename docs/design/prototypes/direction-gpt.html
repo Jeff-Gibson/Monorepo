@@ -1,0 +1,1854 @@
+<!doctype html>
+<!-- Throwaway UI prototype: one training-instrument direction, with a clickable four-screen workout walkthrough. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Autoregulated Hypertrophy Workout — Prototype</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #111412;
+        --panel: #1a1e1b;
+        --panel-2: #222823;
+        --line: #343b35;
+        --text: #e2e5df;
+        --muted: #a0a79f;
+        --dim: #7b847b;
+        --lime: #a6b49b;
+        --lime-ink: #1b211a;
+        --orange: #c59b80;
+        --blue: #98aab5;
+        --good: #9cad91;
+        --radius: 18px;
+        font-family:
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        min-height: 100%;
+        margin: 0;
+      }
+      body {
+        background:
+          radial-gradient(ellipse at 50% 20%, #232923 0, transparent 48%),
+          #0d100e;
+        color: var(--text);
+        display: grid;
+        place-items: center;
+        padding: 18px;
+      }
+      button,
+      input {
+        font: inherit;
+      }
+      button {
+        color: inherit;
+      }
+
+      .device {
+        width: 393px;
+        height: 851px;
+        max-height: calc(100dvh - 36px);
+        min-height: 650px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+        border: 1px solid #303831;
+        border-radius: 30px;
+        background: var(--bg);
+        box-shadow:
+          0 28px 90px #000b,
+          0 0 0 7px #111512;
+      }
+      .status {
+        height: 34px;
+        flex: 0 0 34px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 22px;
+        color: #d7ddd4;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .status-right {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .signal {
+        letter-spacing: -3px;
+        font-size: 13px;
+      }
+      .battery {
+        width: 19px;
+        height: 10px;
+        border: 1.5px solid currentColor;
+        border-radius: 3px;
+        position: relative;
+      }
+      .battery::before {
+        content: '';
+        position: absolute;
+        inset: 2px;
+        background: currentColor;
+        border-radius: 1px;
+      }
+      .battery::after {
+        content: '';
+        position: absolute;
+        right: -3px;
+        top: 2px;
+        width: 2px;
+        height: 4px;
+        background: currentColor;
+        border-radius: 0 2px 2px 0;
+      }
+
+      .app-head {
+        flex: 0 0 auto;
+        min-height: 67px;
+        padding: 10px 19px 13px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #202620;
+      }
+      .eyebrow {
+        color: var(--lime);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+      .app-title {
+        font-size: 19px;
+        line-height: 1.15;
+        font-weight: 750;
+        letter-spacing: -0.04em;
+        margin-top: 3px;
+      }
+      .head-action {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+        color: var(--lime);
+        font-size: 17px;
+        cursor: pointer;
+      }
+      .screen {
+        display: none;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 18px 18px 22px;
+        scrollbar-width: thin;
+        scrollbar-color: #3a443b transparent;
+      }
+      .screen.active {
+        display: block;
+      }
+      .screen::-webkit-scrollbar {
+        width: 4px;
+      }
+      .screen::-webkit-scrollbar-thumb {
+        background: #39433a;
+        border-radius: 4px;
+      }
+      .tabbar {
+        flex: 0 0 70px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 5px 9px max(8px, env(safe-area-inset-bottom));
+        background: #101411;
+        border-top: 1px solid #283029;
+      }
+      .tab {
+        min-height: 52px;
+        border: 0;
+        border-radius: 13px;
+        color: var(--dim);
+        background: transparent;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: 10px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .tab .icon {
+        font-size: 17px;
+        line-height: 1;
+      }
+      .tab.active {
+        color: var(--lime);
+        background: #a6b49b14;
+      }
+      .tab:focus-visible,
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--lime);
+        outline-offset: 2px;
+      }
+
+      .day-hero {
+        padding: 4px 0 15px;
+        display: flex;
+        align-items: center;
+      }
+      .day-number {
+        font-size: 19px;
+        line-height: 1.2;
+        letter-spacing: -0.035em;
+        font-weight: 760;
+      }
+      .day-number span {
+        color: var(--lime);
+      }
+      .section-label {
+        font-size: 10px;
+        color: var(--dim);
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+        font-weight: 800;
+        margin: 2px 0 9px;
+      }
+      .exercise-list {
+        display: grid;
+        gap: 8px;
+      }
+      .today-exercise {
+        min-height: 59px;
+        padding: 9px 12px;
+        border: 1px solid #252c26;
+        border-radius: 13px;
+        background: linear-gradient(110deg, #1a201b, #171b18);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .today-exercise::before {
+        content: '';
+        width: 3px;
+        height: 28px;
+        border-radius: 9px;
+        background: var(--lime);
+        opacity: 0.8;
+      }
+      .ex-muscle {
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      .ex-name {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin-top: 2px;
+      }
+      .today-spacer {
+        height: 14px;
+      }
+      .primary {
+        width: 100%;
+        min-height: 56px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 16px;
+        background: #899583;
+        color: #141a14;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 14px;
+        font-weight: 850;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+      }
+      .primary .arrow {
+        font-size: 19px;
+      }
+      .subtle-note {
+        color: var(--dim);
+        font-size: 11px;
+        text-align: center;
+        padding: 10px 0 2px;
+      }
+
+      /* Logger */
+      .logger-title {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 1px 0 14px;
+      }
+      .logger-title h1 {
+        font-size: 23px;
+        line-height: 1.12;
+        margin: 0;
+        letter-spacing: -0.05em;
+      }
+      .meta-line {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .round-count {
+        color: var(--lime);
+        font-size: 11px;
+        font-weight: 750;
+        border: 1px solid #4a5449;
+        padding: 7px 9px;
+        border-radius: 10px;
+        white-space: nowrap;
+      }
+      .feedback-pair {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .feedback-open {
+        height: 48px;
+        border: 1px solid #344034;
+        background: #151a16;
+        border-radius: 13px;
+        padding: 0 11px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 750;
+      }
+      .feedback-open span:last-child {
+        color: var(--lime);
+        font-size: 17px;
+      }
+      .prescription {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        background: #a6b49b0b;
+        border: 1px solid #414a40;
+        border-radius: 12px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .prescription strong {
+        color: var(--text);
+        font-size: 13px;
+      }
+      .rir {
+        color: var(--lime);
+        font-weight: 800;
+      }
+      .table-head,
+      .set-row {
+        display: grid;
+        grid-template-columns: 30px minmax(0, 1fr) 62px 46px 44px;
+        align-items: center;
+        gap: 7px;
+      }
+      .table-head {
+        padding: 0 8px 7px;
+        color: var(--dim);
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .table-head span:not(:first-child) {
+        text-align: center;
+      }
+      .set-list {
+        display: grid;
+        gap: 7px;
+      }
+      .set-row {
+        min-height: 58px;
+        padding: 6px 8px;
+        border: 1px solid #29312a;
+        background: var(--panel);
+        border-radius: 13px;
+      }
+      .set-row.done {
+        border-color: #465044;
+        background: #1b211b;
+      }
+      .set-num {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .set-input {
+        width: 100%;
+        height: 44px;
+        min-width: 0;
+        border: 1px solid #343d35;
+        border-radius: 9px;
+        background: #0c100d;
+        color: var(--text);
+        text-align: center;
+        font-size: 15px;
+        font-weight: 750;
+        font-variant-numeric: tabular-nums;
+      }
+      .check-set {
+        width: 44px;
+        height: 44px;
+        border: 1px solid #52614f;
+        border-radius: 12px;
+        background: #202820;
+        color: transparent;
+        cursor: pointer;
+        font-size: 17px;
+        font-weight: 900;
+      }
+      .check-set.checked {
+        color: #182018;
+        background: #899583;
+        border-color: #899583;
+      }
+      .rest-card {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 11px 12px;
+        margin-top: 12px;
+        border: 1px solid #282f29;
+        border-radius: 12px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .rest-card strong {
+        color: var(--text);
+      }
+      .logger-next {
+        margin-top: 12px;
+      }
+      #screen-builder {
+        touch-action: pan-y;
+      }
+      .builder-day-copy .day-index {
+        color: var(--dim);
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: 0.12em;
+      }
+      .builder-day-copy strong {
+        display: block;
+        margin-top: 2px;
+      }
+      .catalog-tools {
+        display: grid;
+        gap: 9px;
+        margin-bottom: 12px;
+      }
+      .catalog-search,
+      .catalog-filter {
+        width: 100%;
+        min-height: 46px;
+        border: 1px solid #394139;
+        border-radius: 12px;
+        background: #1a1e1b;
+        color: var(--text);
+        padding: 0 12px;
+        font-size: 13px;
+      }
+      .catalog-filter {
+        color: var(--muted);
+      }
+      .catalog-count {
+        color: var(--dim);
+        font-size: 10px;
+        font-weight: 750;
+        letter-spacing: 0.1em;
+        margin: 3px 1px 8px;
+      }
+      .catalog-list {
+        display: grid;
+        gap: 6px;
+      }
+      .catalog-item {
+        min-height: 58px;
+        border: 1px solid #2d342e;
+        border-radius: 12px;
+        background: #191e1a;
+        padding: 9px 11px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .catalog-name {
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .catalog-meta {
+        color: var(--muted);
+        font-size: 10px;
+        margin-top: 3px;
+      }
+      .catalog-add {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        border: 1px solid #414a40;
+        border-radius: 12px;
+        background: #222822;
+        color: var(--muted);
+        font-size: 19px;
+      }
+      .catalog-empty {
+        color: var(--muted);
+        text-align: center;
+        padding: 28px 8px;
+        font-size: 12px;
+      }
+
+      /* Builder */
+      .builder-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 15px;
+      }
+      .step-label {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .step-label b {
+        color: var(--lime);
+      }
+      .progress-dots {
+        display: flex;
+        gap: 5px;
+      }
+      .progress-dots i {
+        width: 17px;
+        height: 4px;
+        background: #353c35;
+        border-radius: 99px;
+      }
+      .progress-dots i.on {
+        background: var(--lime);
+      }
+      .builder-day {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #1a201b;
+        border: 1px solid #343b35;
+        border-radius: 17px;
+        padding: 10px;
+        margin-bottom: 13px;
+      }
+      .day-arrow {
+        flex: 0 0 48px;
+        width: 48px;
+        height: 48px;
+        border: 1px solid #39433a;
+        border-radius: 14px;
+        background: #242a24;
+        color: var(--lime);
+        font-size: 22px;
+        cursor: pointer;
+      }
+      .builder-day-copy {
+        text-align: center;
+      }
+      .builder-day-copy strong {
+        font-size: 18px;
+        letter-spacing: -0.04em;
+      }
+      .builder-day-copy div {
+        color: var(--muted);
+        font-size: 11px;
+        margin-top: 3px;
+      }
+      .gear-strip {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 40px;
+        margin-bottom: 10px;
+        overflow-x: auto;
+      }
+      .gear-label {
+        color: var(--dim);
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        white-space: nowrap;
+      }
+      .gear-chip {
+        min-height: 30px;
+        border: 1px solid #364137;
+        border-radius: 99px;
+        padding: 0 10px;
+        background: #151b16;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .slot-list {
+        display: grid;
+        gap: 8px;
+      }
+      .builder-slot {
+        min-height: 72px;
+        border: 1px solid #343b35;
+        border-radius: 14px;
+        background: linear-gradient(115deg, #1a201b, #171b18);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 8px 8px 11px;
+      }
+      .slot-grip {
+        color: #5e695f;
+        font-size: 16px;
+      }
+      .slot-copy {
+        flex: 1;
+        min-width: 0;
+      }
+      .slot-muscle {
+        color: var(--lime);
+        font-size: 9px;
+        font-weight: 850;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+      }
+      .slot-name {
+        font-size: 13px;
+        font-weight: 750;
+        line-height: 1.2;
+        margin-top: 3px;
+      }
+      .slot-equipment {
+        color: var(--muted);
+        font-size: 10px;
+        margin-top: 4px;
+      }
+      .remove-slot {
+        width: 46px;
+        height: 46px;
+        flex: 0 0 46px;
+        border: 1px solid #45352e;
+        border-radius: 13px;
+        color: var(--orange);
+        background: #211814;
+        font-size: 19px;
+        cursor: pointer;
+      }
+      .empty-slot {
+        min-height: 70px;
+        border: 1px dashed #596252;
+        border-radius: 14px;
+        background: #a6b49b09;
+        padding: 8px 9px 8px 13px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .empty-copy {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .empty-copy strong {
+        color: var(--lime);
+        display: block;
+        margin-bottom: 3px;
+        font-size: 12px;
+      }
+      .suggest-btn {
+        height: 46px;
+        min-width: 94px;
+        border: 1px solid #596252;
+        border-radius: 12px;
+        color: var(--lime);
+        background: #a6b49b12;
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .builder-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        color: var(--dim);
+        font-size: 10px;
+        margin-top: 12px;
+      }
+      .builder-foot strong {
+        color: var(--text);
+      }
+
+      /* Progress */
+      .progress-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: end;
+        margin: 0 0 15px;
+      }
+      .progress-heading h1 {
+        font-size: 24px;
+        letter-spacing: -0.06em;
+        margin: 0;
+      }
+      .period {
+        color: var(--muted);
+        font-size: 10px;
+        border: 1px solid #354036;
+        padding: 7px 9px;
+        border-radius: 9px;
+      }
+      .metric-card {
+        padding: 14px;
+        border: 1px solid #2a332b;
+        border-radius: 17px;
+        background: linear-gradient(135deg, #171d17, #101411);
+        margin-bottom: 11px;
+      }
+      .metric-top {
+        display: flex;
+        align-items: start;
+        justify-content: space-between;
+      }
+      .metric-label {
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .metric-value {
+        font-size: 29px;
+        font-weight: 850;
+        line-height: 1;
+        letter-spacing: -0.06em;
+        margin-top: 7px;
+        font-variant-numeric: tabular-nums;
+      }
+      .metric-value small {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0;
+      }
+      .delta {
+        color: var(--lime);
+        font-size: 11px;
+        font-weight: 750;
+        background: #a6b49b14;
+        border-radius: 99px;
+        padding: 6px 8px;
+      }
+      .chart {
+        width: 100%;
+        height: 134px;
+        margin-top: 8px;
+        display: block;
+      }
+      .chart-labels {
+        display: flex;
+        justify-content: space-between;
+        color: var(--dim);
+        font-size: 9px;
+        margin-top: -1px;
+      }
+      .trend-card {
+        padding: 13px;
+        border: 1px solid #2a332b;
+        border-radius: 17px;
+        background: #121713;
+      }
+      .trend-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 13px;
+      }
+      .trend-head strong {
+        font-size: 13px;
+      }
+      .trend-key {
+        color: var(--dim);
+        font-size: 9px;
+      }
+      .trend-row {
+        display: grid;
+        grid-template-columns: 72px 1fr 27px;
+        align-items: center;
+        gap: 7px;
+        min-height: 38px;
+        border-top: 1px solid #252d26;
+      }
+      .trend-name {
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 700;
+      }
+      .trend-dots {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .trend-dots i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #425042;
+      }
+      .trend-dots i.good {
+        background: var(--lime);
+      }
+      .trend-dots i.mid {
+        background: #aa9971;
+      }
+      .trend-dots i.high {
+        background: var(--orange);
+      }
+      .trend-current {
+        text-align: right;
+        color: var(--text);
+        font-size: 10px;
+        font-weight: 800;
+      }
+      .chart-caption {
+        color: var(--dim);
+        font-size: 10px;
+        margin-top: 8px;
+      }
+
+      /* Pop-up rating sheets */
+      .modal-wrap {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        align-items: end;
+        justify-content: center;
+        background: #030504c9;
+        padding-top: 28px;
+      }
+      .modal-wrap.open {
+        display: flex;
+      }
+      .modal {
+        width: 100%;
+        max-height: calc(100% - 25px);
+        overflow-y: auto;
+        padding: 11px 18px 20px;
+        border: 1px solid #3a443a;
+        border-bottom: 0;
+        border-radius: 24px 24px 0 0;
+        background: #202521;
+        box-shadow: 0 -18px 50px #0009;
+      }
+      .grabber {
+        width: 38px;
+        height: 4px;
+        border-radius: 99px;
+        background: #566056;
+        margin: 0 auto 15px;
+      }
+      .modal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: start;
+        gap: 10px;
+        margin-bottom: 13px;
+      }
+      .modal-head h2 {
+        font-size: 20px;
+        letter-spacing: -0.04em;
+        margin: 3px 0 0;
+      }
+      .close-modal {
+        height: 44px;
+        width: 44px;
+        border: 1px solid #414a42;
+        border-radius: 13px;
+        background: #202720;
+        cursor: pointer;
+        font-size: 19px;
+      }
+      .rating-block {
+        margin: 12px 0;
+      }
+      .rating-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 7px;
+      }
+      .rating-title strong {
+        font-size: 12px;
+      }
+      .rating-title span {
+        color: var(--dim);
+        font-size: 9px;
+      }
+      .rating-options {
+        display: grid;
+        gap: 7px;
+      }
+      .rating-options.cols-4 {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .rating-options.cols-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .rate {
+        min-height: 50px;
+        border: 1px solid #39433a;
+        border-radius: 12px;
+        background: #111612;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 750;
+        cursor: pointer;
+      }
+      .rate b {
+        display: block;
+        color: var(--text);
+        font-size: 15px;
+        margin-bottom: 2px;
+      }
+      .rate.selected {
+        border-color: #899583;
+        color: #c1cbb9;
+        background: #a6b49b16;
+      }
+      .rate.selected b {
+        color: var(--lime);
+      }
+      .modal-save {
+        margin-top: 15px;
+      }
+      .toast {
+        position: absolute;
+        z-index: 30;
+        bottom: 82px;
+        left: 50%;
+        transform: translate(-50%, 10px);
+        opacity: 0;
+        pointer-events: none;
+        padding: 10px 14px;
+        background: #899583;
+        color: #182018;
+        border-radius: 99px;
+        font-size: 11px;
+        font-weight: 850;
+        transition: 0.2s ease;
+        white-space: nowrap;
+      }
+      .toast.show {
+        transform: translate(-50%, 0);
+        opacity: 1;
+      }
+
+      @media (max-width: 430px) {
+        body {
+          padding: 0;
+          background: var(--bg);
+        }
+        .device {
+          width: 100vw;
+          height: 100dvh;
+          max-height: none;
+          min-height: 0;
+          border: 0;
+          border-radius: 0;
+          box-shadow: none;
+        }
+      }
+      @media (max-height: 700px) {
+        .screen {
+          padding-top: 12px;
+        }
+        .today-exercise {
+          min-height: 53px;
+        }
+        .builder-slot {
+          min-height: 65px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      class="device"
+      aria-label="Autoregulated hypertrophy workout prototype"
+    >
+      <div class="status">
+        <span>9:41</span>
+        <span class="status-right"
+          ><span class="signal">▂▄▆</span><span>5G</span
+          ><span class="battery"></span
+        ></span>
+      </div>
+      <header class="app-head">
+        <div>
+          <div class="eyebrow" id="head-kicker">MESOCYCLE 02</div>
+          <div class="app-title" id="head-title">Today</div>
+        </div>
+        <button
+          class="head-action"
+          id="head-action"
+          aria-label="Open workout biofeedback"
+          title="Open biofeedback"
+        >
+          ↗
+        </button>
+      </header>
+
+      <section class="screen active" id="screen-today" aria-label="Today">
+        <div class="day-hero">
+          <div class="day-number">
+            DAY <span>4</span> of 4 — Upper/Lower Hypertrophy
+          </div>
+        </div>
+        <div class="exercise-list">
+          <div class="today-exercise">
+            <div>
+              <div class="ex-muscle">Hamstrings</div>
+              <div class="ex-name">Barbell Romanian Deadlift</div>
+            </div>
+          </div>
+          <div class="today-exercise">
+            <div>
+              <div class="ex-muscle">Quads</div>
+              <div class="ex-name">Leg Press</div>
+            </div>
+          </div>
+          <div class="today-exercise">
+            <div>
+              <div class="ex-muscle">Glutes</div>
+              <div class="ex-name">Barbell Hip Thrust</div>
+            </div>
+          </div>
+          <div class="today-exercise">
+            <div>
+              <div class="ex-muscle">Calves</div>
+              <div class="ex-name">Seated Calf Raise</div>
+            </div>
+          </div>
+        </div>
+        <div class="today-spacer"></div>
+        <button class="primary" data-go="logger">
+          <span>Start workout</span><span class="arrow">→</span>
+        </button>
+      </section>
+
+      <section
+        class="screen"
+        id="screen-logger"
+        aria-label="Active workout logger"
+      >
+        <div class="logger-title">
+          <div>
+            <h1>Barbell Romanian<br />Deadlift</h1>
+            <div class="meta-line">Hamstrings · Barbell</div>
+          </div>
+          <span class="round-count">1 RIR</span>
+        </div>
+        <div class="feedback-pair">
+          <button class="feedback-open" data-modal="pre">
+            <span>Pre · soreness</span><span>↗</span>
+          </button>
+          <button class="feedback-open" data-modal="post">
+            <span>Post · feedback</span><span>↗</span>
+          </button>
+        </div>
+        <div class="prescription">
+          <span>Prescription</span><strong>4 sets · 8–10 reps</strong
+          ><span class="rir">1 RIR</span>
+        </div>
+        <div class="table-head">
+          <span>SET</span><span>LAST</span><span>KG</span><span>REPS</span
+          ><span></span>
+        </div>
+        <div class="set-list">
+          <div class="set-row done">
+            <span class="set-num">1</span><span class="meta-line">130 × 10</span
+            ><input
+              class="set-input"
+              aria-label="Set 1 weight in kilograms"
+              value="135"
+            /><input
+              class="set-input"
+              aria-label="Set 1 reps"
+              value="9"
+            /><button class="check-set checked" aria-label="Set 1 completed">
+              ✓
+            </button>
+          </div>
+          <div class="set-row done">
+            <span class="set-num">2</span><span class="meta-line">130 × 9</span
+            ><input
+              class="set-input"
+              aria-label="Set 2 weight in kilograms"
+              value="135"
+            /><input
+              class="set-input"
+              aria-label="Set 2 reps"
+              value="8"
+            /><button class="check-set checked" aria-label="Set 2 completed">
+              ✓
+            </button>
+          </div>
+          <div class="set-row">
+            <span class="set-num">3</span><span class="meta-line">130 × 8</span
+            ><input
+              class="set-input"
+              aria-label="Set 3 weight in kilograms"
+              value="135"
+            /><input
+              class="set-input"
+              aria-label="Set 3 reps"
+              value="8"
+            /><button class="check-set" aria-label="Set 3 completed">✓</button>
+          </div>
+          <div class="set-row">
+            <span class="set-num">4</span><span class="meta-line">—</span
+            ><input
+              class="set-input"
+              aria-label="Set 4 weight in kilograms"
+              value="135"
+            /><input
+              class="set-input"
+              aria-label="Set 4 reps"
+              value="7"
+            /><button class="check-set" aria-label="Set 4 completed">✓</button>
+          </div>
+        </div>
+        <div class="rest-card">
+          <span>Rest timer</span><strong>01:24</strong><span>+30 sec</span>
+        </div>
+        <button class="primary logger-next" id="next-exercise">
+          <span>Save · next exercise</span><span class="arrow">→</span>
+        </button>
+      </section>
+
+      <section
+        class="screen"
+        id="screen-builder"
+        aria-label="Mesocycle builder step 3"
+      >
+        <div class="builder-top">
+          <div class="step-label"><b>03</b> / 03 &nbsp; Exercise slots</div>
+          <div class="progress-dots" aria-label="Step 3 of 3">
+            <i class="on"></i><i class="on"></i><i class="on"></i>
+          </div>
+        </div>
+        <div class="builder-day">
+          <button class="day-arrow" id="day-prev" aria-label="Previous day">
+            ‹
+          </button>
+          <div class="builder-day-copy">
+            <div class="day-index" id="builder-day-index">DAY 1 OF 4</div>
+            <strong id="builder-day-title">Upper A</strong>
+          </div>
+          <button class="day-arrow" id="day-next" aria-label="Next day">
+            ›
+          </button>
+        </div>
+        <div class="gear-strip">
+          <span class="gear-label">GEAR</span
+          ><span class="gear-chip">Barbell</span
+          ><span class="gear-chip">Dumbbell</span
+          ><span class="gear-chip">Cable</span
+          ><span class="gear-chip">Machine</span>
+        </div>
+        <div class="slot-list" id="slot-list"></div>
+        <div class="builder-foot">
+          <span>Swipe days</span
+          ><span><strong id="slot-count">4</strong> slots</span>
+        </div>
+      </section>
+
+      <section
+        class="screen"
+        id="screen-exercises"
+        aria-label="Exercise catalog"
+      >
+        <div class="catalog-tools">
+          <input
+            class="catalog-search"
+            id="exercise-search"
+            type="search"
+            placeholder="Search exercises"
+            aria-label="Search exercises"
+          />
+          <select
+            class="catalog-filter"
+            id="muscle-filter"
+            aria-label="Filter by muscle group"
+          >
+            <option value="">All muscle groups</option>
+          </select>
+          <select
+            class="catalog-filter"
+            id="equipment-filter"
+            aria-label="Filter by equipment"
+          >
+            <option value="">All equipment</option>
+            <option>Barbell</option>
+            <option>Dumbbell</option>
+            <option>Machine</option>
+            <option>Cable</option>
+            <option>Bodyweight</option>
+          </select>
+        </div>
+        <div class="catalog-count" id="catalog-count">90 EXERCISES</div>
+        <div class="catalog-list" id="catalog-list"></div>
+      </section>
+
+      <section class="screen" id="screen-progress" aria-label="Progress">
+        <div class="progress-heading">
+          <h1>Progress</h1>
+          <span class="period">MESOCYCLE 02</span>
+        </div>
+        <div class="metric-card">
+          <div class="metric-top">
+            <div>
+              <div class="metric-label">Romanian deadlift · e1RM</div>
+              <div class="metric-value">151 <small>kg</small></div>
+            </div>
+            <span class="delta">↑ 4.2%</span>
+          </div>
+          <svg
+            class="chart"
+            viewBox="0 0 340 134"
+            role="img"
+            aria-label="Estimated one-rep max rose from 144 to 151 kilograms over five weeks"
+          >
+            <defs>
+              <linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="#a6b49b" stop-opacity=".18" />
+                <stop offset="1" stop-color="#a6b49b" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 104H340M0 68H340M0 32H340"
+              stroke="#29312a"
+              stroke-width="1"
+              stroke-dasharray="3 5"
+            />
+            <path
+              d="M8 106 C40 100 48 90 76 94 S122 79 145 82 S190 57 215 68 S262 49 284 52 S316 32 334 24 L334 128 L8 128Z"
+              fill="url(#fill)"
+            />
+            <path
+              d="M8 106 C40 100 48 90 76 94 S122 79 145 82 S190 57 215 68 S262 49 284 52 S316 32 334 24"
+              fill="none"
+              stroke="#a6b49b"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+            <circle cx="8" cy="106" r="4" fill="#a6b49b" />
+            <circle
+              cx="334"
+              cy="24"
+              r="5"
+              fill="#a6b49b"
+              stroke="#20261f"
+              stroke-width="3"
+            />
+            <text x="0" y="18" fill="#737e73" font-size="9">160</text>
+            <text x="0" y="126" fill="#737e73" font-size="9">140</text>
+          </svg>
+          <div class="chart-labels">
+            <span>WEEK 1</span><span>WEEK 2</span><span>WEEK 3</span
+            ><span>WEEK 4</span><span>NOW</span>
+          </div>
+        </div>
+        <div class="trend-card">
+          <div class="trend-head">
+            <strong>Biofeedback</strong><span class="trend-key">W1 → NOW</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-name">Soreness</span
+            ><span class="trend-dots"
+              ><i class="mid"></i><i class="good"></i><i class="good"></i
+              ><i class="good"></i><i class="good"></i></span
+            ><span class="trend-current">2/4</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-name">Joint pain</span
+            ><span class="trend-dots"
+              ><i class="good"></i><i class="good"></i><i class="good"></i
+              ><i class="mid"></i><i class="good"></i></span
+            ><span class="trend-current">0/2</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-name">Pump</span
+            ><span class="trend-dots"
+              ><i class="mid"></i><i class="mid"></i><i class="good"></i
+              ><i class="good"></i><i class="good"></i></span
+            ><span class="trend-current">3/3</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-name">Workload</span
+            ><span class="trend-dots"
+              ><i class="good"></i><i class="good"></i><i class="mid"></i
+              ><i class="mid"></i><i class="mid"></i></span
+            ><span class="trend-current">3/4</span>
+          </div>
+        </div>
+        <div class="chart-caption">Estimated from logged sets</div>
+      </section>
+
+      <nav class="tabbar" aria-label="Main navigation">
+        <button class="tab active" data-screen="today">
+          <span class="icon">◉</span><span>Today</span>
+        </button>
+        <button class="tab" data-screen="builder">
+          <span class="icon">▦</span><span>Mesocycles</span>
+        </button>
+        <button class="tab" data-screen="exercises">
+          <span class="icon">⌕</span><span>Exercises</span>
+        </button>
+        <button class="tab" data-screen="progress">
+          <span class="icon">⌁</span><span>Progress</span>
+        </button>
+      </nav>
+
+      <div
+        class="modal-wrap"
+        id="feedback-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
+        <div class="modal">
+          <div class="grabber"></div>
+          <div class="modal-head">
+            <div>
+              <div class="eyebrow" id="modal-kicker">BEFORE EXERCISE</div>
+              <h2 id="modal-title">Chest soreness</h2>
+            </div>
+            <button class="close-modal" id="close-modal" aria-label="Close">
+              ×
+            </button>
+          </div>
+          <div id="rating-content"></div>
+          <button class="primary modal-save" id="save-feedback">
+            <span>Save feedback</span><span class="arrow">→</span>
+          </button>
+        </div>
+      </div>
+      <div class="toast" id="toast" role="status"></div>
+    </main>
+
+    <script>
+      const screenInfo = {
+        today: ['MESOCYCLE 02', 'Today'],
+        logger: ['DAY 4 OF 4', 'Active workout'],
+        builder: ['UPPER / LOWER', 'Mesocycles'],
+        exercises: ['EXERCISE CATALOG', 'Exercises'],
+        progress: ['WEEK 3 OF 5', 'Progress'],
+      };
+      let activeScreen = 'today';
+      const dayNames = ['Upper A', 'Lower A', 'Upper B', 'Lower B'];
+      const dayExercises = [
+        [
+          ['Chest', 'Barbell Bench Press', 'Barbell'],
+          ['Back', 'Chest-Supported Row', 'Machine'],
+          ['Shoulders', 'Seated Dumbbell Press', 'Dumbbell'],
+          ['Triceps', 'Rope Triceps Pushdown', 'Cable'],
+        ],
+        [
+          ['Quads', 'Barbell Back Squat', 'Barbell'],
+          ['Hamstrings', 'Seated Leg Curl', 'Machine'],
+          ['Glutes', 'Barbell Hip Thrust', 'Barbell'],
+          ['Calves', 'Standing Calf Raise', 'Machine'],
+        ],
+        [
+          ['Chest', 'Incline Dumbbell Press', 'Dumbbell'],
+          ['Back', 'Neutral-Grip Lat Pulldown', 'Cable'],
+          ['Rear Delts', 'Reverse Pec Deck', 'Machine'],
+          ['Biceps', 'EZ-Bar Curl', 'Barbell'],
+        ],
+        [
+          ['Hamstrings', 'Barbell Romanian Deadlift', 'Barbell'],
+          ['Quads', 'Leg Press', 'Machine'],
+          ['Glutes', 'Barbell Hip Thrust', 'Barbell'],
+          ['Calves', 'Seated Calf Raise', 'Machine'],
+        ],
+      ];
+      const originalExercises = dayExercises.map((day) =>
+        day.map((ex) => ex.slice())
+      );
+      const recommendations = {
+        Chest: ['Dumbbell Floor Press', 'Machine Chest Press'],
+        Shoulders: ['Dumbbell Lateral Raise', 'Machine Shoulder Press'],
+        Triceps: ['Cable Overhead Extension', 'Close-Grip Push-Up'],
+        Back: ['Seated Cable Row', 'Dumbbell Pullover'],
+        'Rear Delts': ['Dumbbell Rear-Delt Fly', 'Cable Face Pull'],
+        Biceps: ['Cable Curl', 'EZ-Bar Curl'],
+        Quads: ['Hack Squat', 'Dumbbell Split Squat'],
+        Hamstrings: ['Lying Leg Curl', 'Dumbbell Romanian Deadlift'],
+        Glutes: ['Cable Glute Kickback', 'Machine Hip Thrust'],
+        Calves: ['Seated Calf Raise', 'Standing Calf Raise'],
+      };
+      const catalogGroups = {
+        Chest: [
+          ['Barbell Bench Press', 'Barbell'],
+          ['Incline Barbell Press', 'Barbell'],
+          ['Dumbbell Bench Press', 'Dumbbell'],
+          ['Incline Dumbbell Press', 'Dumbbell'],
+          ['Machine Chest Press', 'Machine'],
+          ['Cable Chest Fly', 'Cable'],
+          ['Pec Deck', 'Machine'],
+          ['Decline Dumbbell Press', 'Dumbbell'],
+          ['Push-Up', 'Bodyweight'],
+        ],
+        Back: [
+          ['Barbell Bent-Over Row', 'Barbell'],
+          ['Chest-Supported Row', 'Machine'],
+          ['Lat Pulldown', 'Cable'],
+          ['One-Arm Dumbbell Row', 'Dumbbell'],
+          ['Pull-Up', 'Bodyweight'],
+          ['Seated Cable Row', 'Cable'],
+          ['Machine High Row', 'Machine'],
+          ['Straight-Arm Pulldown', 'Cable'],
+          ['T-Bar Row', 'Machine'],
+        ],
+        Quads: [
+          ['Barbell Back Squat', 'Barbell'],
+          ['Front Squat', 'Barbell'],
+          ['Leg Press', 'Machine'],
+          ['Hack Squat', 'Machine'],
+          ['Leg Extension', 'Machine'],
+          ['Goblet Squat', 'Dumbbell'],
+          ['Bulgarian Split Squat', 'Dumbbell'],
+          ['Dumbbell Step-Up', 'Dumbbell'],
+          ['Walking Lunge', 'Dumbbell'],
+        ],
+        Hamstrings: [
+          ['Barbell Romanian Deadlift', 'Barbell'],
+          ['Seated Leg Curl', 'Machine'],
+          ['Lying Leg Curl', 'Machine'],
+          ['Dumbbell Romanian Deadlift', 'Dumbbell'],
+          ['Barbell Good Morning', 'Barbell'],
+          ['Cable Pull-Through', 'Cable'],
+          ['Nordic Hamstring Curl', 'Bodyweight'],
+          ['Glute-Ham Raise', 'Bodyweight'],
+          ['Single-Leg Leg Curl', 'Machine'],
+        ],
+        Glutes: [
+          ['Barbell Hip Thrust', 'Barbell'],
+          ['Barbell Glute Bridge', 'Barbell'],
+          ['Cable Glute Kickback', 'Cable'],
+          ['Hip Abduction', 'Machine'],
+          ['Dumbbell Reverse Lunge', 'Dumbbell'],
+          ['Dumbbell Step-Up', 'Dumbbell'],
+          ['Machine Hip Thrust', 'Machine'],
+          ['45-Degree Back Extension', 'Bodyweight'],
+          ['Sumo Dumbbell Squat', 'Dumbbell'],
+        ],
+        Shoulders: [
+          ['Standing Barbell Overhead Press', 'Barbell'],
+          ['Seated Dumbbell Press', 'Dumbbell'],
+          ['Dumbbell Lateral Raise', 'Dumbbell'],
+          ['Cable Lateral Raise', 'Cable'],
+          ['Machine Shoulder Press', 'Machine'],
+          ['Dumbbell Front Raise', 'Dumbbell'],
+          ['Barbell Upright Row', 'Barbell'],
+          ['Arnold Press', 'Dumbbell'],
+          ['Landmine Press', 'Barbell'],
+        ],
+        'Rear Delts': [
+          ['Reverse Pec Deck', 'Machine'],
+          ['Cable Reverse Fly', 'Cable'],
+          ['Dumbbell Rear-Delt Fly', 'Dumbbell'],
+          ['Cable Face Pull', 'Cable'],
+          ['Incline Rear-Delt Raise', 'Dumbbell'],
+          ['Rear-Delt Row', 'Dumbbell'],
+          ['Machine Rear-Delt Row', 'Machine'],
+          ['High Cable Rear-Delt Fly', 'Cable'],
+          ['Band Pull-Apart', 'Bodyweight'],
+        ],
+        Biceps: [
+          ['EZ-Bar Curl', 'Barbell'],
+          ['Barbell Curl', 'Barbell'],
+          ['Incline Dumbbell Curl', 'Dumbbell'],
+          ['Dumbbell Hammer Curl', 'Dumbbell'],
+          ['Preacher Curl', 'Machine'],
+          ['Cable Curl', 'Cable'],
+          ['Concentration Curl', 'Dumbbell'],
+          ['Reverse Curl', 'Barbell'],
+          ['Chin-Up', 'Bodyweight'],
+        ],
+        Triceps: [
+          ['Rope Triceps Pushdown', 'Cable'],
+          ['Overhead Cable Extension', 'Cable'],
+          ['Close-Grip Bench Press', 'Barbell'],
+          ['EZ-Bar Skull Crusher', 'Barbell'],
+          ['Dumbbell Overhead Extension', 'Dumbbell'],
+          ['Machine Triceps Extension', 'Machine'],
+          ['Bench Dip', 'Bodyweight'],
+          ['Single-Arm Cable Pushdown', 'Cable'],
+          ['Diamond Push-Up', 'Bodyweight'],
+        ],
+        Calves: [
+          ['Standing Calf Raise', 'Machine'],
+          ['Seated Calf Raise', 'Machine'],
+          ['Leg Press Calf Press', 'Machine'],
+          ['Smith Machine Calf Raise', 'Machine'],
+          ['Single-Leg Dumbbell Calf Raise', 'Dumbbell'],
+          ['Donkey Calf Raise', 'Machine'],
+          ['Single-Leg Calf Raise', 'Bodyweight'],
+          ['Dumbbell Seated Calf Raise', 'Dumbbell'],
+          ['Cable Calf Raise', 'Cable'],
+        ],
+      };
+      const catalogExercises = Object.entries(catalogGroups).flatMap(
+        ([muscle, items]) =>
+          items.map(([name, equipment]) => ({ name, muscle, equipment }))
+      );
+      let currentDay = 0;
+      let modalKind = 'pre';
+      const chosenRatings = { soreness: 2, pain: 0, pump: 3, workload: 3 };
+
+      function showScreen(name) {
+        activeScreen = name;
+        document
+          .querySelectorAll('.screen')
+          .forEach((el) =>
+            el.classList.toggle('active', el.id === `screen-${name}`)
+          );
+        document
+          .querySelectorAll('.tab')
+          .forEach((el) =>
+            el.classList.toggle('active', el.dataset.screen === name)
+          );
+        document.getElementById('head-kicker').textContent =
+          screenInfo[name][0];
+        document.getElementById('head-title').textContent = screenInfo[name][1];
+        document.getElementById('head-action').style.visibility =
+          name === 'logger' ? 'visible' : 'hidden';
+        document.querySelector(`#screen-${name}`).scrollTop = 0;
+      }
+      document
+        .querySelectorAll('[data-screen]')
+        .forEach((button) =>
+          button.addEventListener('click', () =>
+            showScreen(button.dataset.screen)
+          )
+        );
+      document
+        .querySelectorAll('[data-go]')
+        .forEach((button) =>
+          button.addEventListener('click', () => showScreen(button.dataset.go))
+        );
+
+      function renderBuilder() {
+        const title = document.getElementById('builder-day-title');
+        const list = document.getElementById('slot-list');
+        const slots = dayExercises[currentDay];
+        document.getElementById('builder-day-index').textContent =
+          `DAY ${currentDay + 1} OF ${dayExercises.length}`;
+        title.textContent = dayNames[currentDay];
+        list.innerHTML = '';
+        if (!slots.length) {
+          list.innerHTML =
+            '<div class="builder-slot"><span class="slot-grip">✦</span><div class="slot-copy"><div class="slot-muscle">OFF DAY</div><div class="slot-name">Rest & recover</div><div class="slot-equipment">No exercise slots</div></div></div>';
+          document.getElementById('slot-count').textContent = '0';
+          return;
+        }
+        slots.forEach((exercise, index) => {
+          const item = document.createElement('article');
+          if (!exercise) {
+            item.className = 'empty-slot';
+            item.innerHTML = `<div class="empty-copy"><strong>Slot ${String(index + 1).padStart(2, '0')} · empty</strong>Choose a replacement</div><button class="suggest-btn" data-replace="${index}">Suggestions</button>`;
+          } else {
+            item.className = 'builder-slot';
+            item.innerHTML = `<span class="slot-grip" aria-hidden="true">⠿</span><div class="slot-copy"><div class="slot-muscle">${exercise[0]}</div><div class="slot-name">${exercise[1]}</div><div class="slot-equipment">${exercise[2]}</div></div><button class="remove-slot" data-remove="${index}" aria-label="Remove ${exercise[1]}" title="Remove exercise">×</button>`;
+          }
+          list.appendChild(item);
+        });
+        document.getElementById('slot-count').textContent = String(
+          slots.length
+        );
+        list.querySelectorAll('[data-remove]').forEach((button) =>
+          button.addEventListener('click', () => {
+            const index = Number(button.dataset.remove);
+            const removed = dayExercises[currentDay][index];
+            dayExercises[currentDay][index] = null;
+            renderBuilder();
+            toast(`${removed[1]} removed · slot left open`);
+          })
+        );
+        list.querySelectorAll('[data-replace]').forEach((button) =>
+          button.addEventListener('click', () => {
+            const index = Number(button.dataset.replace);
+            const old = originalExercises[currentDay][index];
+            const picks = recommendations[old?.[0]] || [
+              'Dumbbell Press',
+              'Cable Press',
+            ];
+            openReplacement(index, old?.[0] || 'Chest', picks);
+          })
+        );
+      }
+      function moveDay(amount) {
+        currentDay = (currentDay + amount + dayNames.length) % dayNames.length;
+        renderBuilder();
+      }
+      document
+        .getElementById('day-prev')
+        .addEventListener('click', () => moveDay(-1));
+      document
+        .getElementById('day-next')
+        .addEventListener('click', () => moveDay(1));
+      const builderScreen = document.getElementById('screen-builder');
+      let swipeStart = null;
+      builderScreen.addEventListener('pointerdown', (event) => {
+        if (
+          !event.isPrimary ||
+          (event.pointerType === 'mouse' && event.button !== 0)
+        )
+          return;
+        if (event.target.closest('button, input, select')) return;
+        swipeStart = {
+          x: event.clientX,
+          y: event.clientY,
+          id: event.pointerId,
+        };
+      });
+      builderScreen.addEventListener('pointerup', (event) => {
+        if (!swipeStart || event.pointerId !== swipeStart.id) return;
+        const dx = event.clientX - swipeStart.x;
+        const dy = event.clientY - swipeStart.y;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25)
+          moveDay(dx < 0 ? 1 : -1);
+        swipeStart = null;
+      });
+      builderScreen.addEventListener('pointercancel', () => {
+        swipeStart = null;
+      });
+
+      const muscleFilter = document.getElementById('muscle-filter');
+      const equipmentFilter = document.getElementById('equipment-filter');
+      Object.keys(catalogGroups).forEach((muscle) =>
+        muscleFilter.add(new Option(muscle, muscle))
+      );
+      function renderCatalog() {
+        const query = document
+          .getElementById('exercise-search')
+          .value.trim()
+          .toLowerCase();
+        const muscle = muscleFilter.value;
+        const equipment = equipmentFilter.value;
+        const filtered = catalogExercises.filter(
+          (exercise) =>
+            (!query ||
+              `${exercise.name} ${exercise.muscle} ${exercise.equipment}`
+                .toLowerCase()
+                .includes(query)) &&
+            (!muscle || exercise.muscle === muscle) &&
+            (!equipment || exercise.equipment === equipment)
+        );
+        document.getElementById('catalog-count').textContent =
+          `${filtered.length} EXERCISE${filtered.length === 1 ? '' : 'S'}`;
+        const list = document.getElementById('catalog-list');
+        list.innerHTML = '';
+        if (!filtered.length) {
+          list.innerHTML = '<div class="catalog-empty">No matches</div>';
+          return;
+        }
+        filtered.forEach((exercise) => {
+          const item = document.createElement('article');
+          item.className = 'catalog-item';
+          item.innerHTML = `<div><div class="catalog-name"></div><div class="catalog-meta"></div></div>`;
+          item.querySelector('.catalog-name').textContent = exercise.name;
+          item.querySelector('.catalog-meta').textContent =
+            `${exercise.muscle} · ${exercise.equipment}`;
+          list.appendChild(item);
+        });
+      }
+      document
+        .getElementById('exercise-search')
+        .addEventListener('input', renderCatalog);
+      muscleFilter.addEventListener('change', renderCatalog);
+      equipmentFilter.addEventListener('change', renderCatalog);
+
+      const ratingDefs = {
+        pre: [
+          {
+            key: 'soreness',
+            title: 'Soreness',
+            scale: ['None', 'A little', 'On time', 'Very sore'],
+            hint: 'Hamstrings · 1–4',
+          },
+        ],
+        post: [
+          {
+            key: 'pain',
+            title: 'Joint pain',
+            scale: ['None', 'Mild', 'Severe'],
+            hint: '0–2',
+          },
+          {
+            key: 'pump',
+            title: 'Pump',
+            scale: ['Low', 'Good', 'High'],
+            hint: 'Hamstrings · 1–3',
+          },
+          {
+            key: 'workload',
+            title: 'Workload',
+            scale: ['Easy', 'Good', 'Hard', 'Too much'],
+            hint: '1–4',
+          },
+        ],
+      };
+      function openModal(kind) {
+        modalKind = kind;
+        document.getElementById('modal-kicker').textContent =
+          kind === 'pre' ? 'BEFORE EXERCISE' : 'AFTER EXERCISE';
+        document.getElementById('modal-title').textContent =
+          kind === 'pre' ? 'Hamstrings soreness' : 'Deadlift feedback';
+        const content = document.getElementById('rating-content');
+        content.innerHTML = ratingDefs[kind]
+          .map((def) => {
+            const offset = def.key === 'pain' ? 0 : 1;
+            return `<div class="rating-block"><div class="rating-title"><strong>${def.title}</strong><span>${def.hint}</span></div><div class="rating-options ${def.scale.length === 4 ? 'cols-4' : 'cols-3'}">${def.scale
+              .map((label, index) => {
+                const value = index + offset;
+                return `<button class="rate ${chosenRatings[def.key] === value ? 'selected' : ''}" data-rating="${def.key}" data-value="${value}"><b>${value}</b>${label}</button>`;
+              })
+              .join('')}</div></div>`;
+          })
+          .join('');
+        content.querySelectorAll('[data-rating]').forEach((button) =>
+          button.addEventListener('click', () => {
+            chosenRatings[button.dataset.rating] = Number(button.dataset.value);
+            content
+              .querySelectorAll(`[data-rating="${button.dataset.rating}"]`)
+              .forEach((option) =>
+                option.classList.toggle('selected', option === button)
+              );
+          })
+        );
+        document.getElementById('feedback-modal').classList.add('open');
+      }
+      function closeModal() {
+        document.getElementById('feedback-modal').classList.remove('open');
+        document.getElementById('save-feedback').style.display = '';
+      }
+      document
+        .querySelectorAll('[data-modal]')
+        .forEach((button) =>
+          button.addEventListener('click', () =>
+            openModal(button.dataset.modal)
+          )
+        );
+      document
+        .getElementById('head-action')
+        .addEventListener('click', () => openModal('pre'));
+      document
+        .getElementById('close-modal')
+        .addEventListener('click', closeModal);
+      document
+        .getElementById('feedback-modal')
+        .addEventListener('click', (event) => {
+          if (event.target.id === 'feedback-modal') closeModal();
+        });
+      document.getElementById('save-feedback').addEventListener('click', () => {
+        closeModal();
+        toast(
+          modalKind === 'pre'
+            ? `Soreness saved · ${chosenRatings.soreness}/4`
+            : 'Post-exercise feedback saved'
+        );
+      });
+      document.querySelectorAll('.check-set').forEach((button) =>
+        button.addEventListener('click', () => {
+          button.classList.toggle('checked');
+          button.closest('.set-row').classList.toggle('done');
+        })
+      );
+      document
+        .getElementById('next-exercise')
+        .addEventListener('click', () => openModal('post'));
+      function openReplacement(index, muscle, picks) {
+        document.getElementById('modal-kicker').textContent =
+          'EMPTY EXERCISE SLOT';
+        document.getElementById('modal-title').textContent =
+          `Replace · ${muscle}`;
+        const content = document.getElementById('rating-content');
+        content.innerHTML = `<div class="section-label">Equipment-matched suggestions</div>${picks.map((name, i) => `<button class="feedback-open replacement-choice" data-pick="${i}" style="width:100%;margin:7px 0;"><span>${name}</span><span>＋</span></button>`).join('')}`;
+        document.getElementById('save-feedback').style.display = 'none';
+        content.querySelectorAll('[data-pick]').forEach((button) =>
+          button.addEventListener('click', () => {
+            const chosen = picks[Number(button.dataset.pick)];
+            dayExercises[currentDay][index] = [
+              muscle,
+              chosen,
+              chosen.includes('Dumbbell')
+                ? 'Dumbbell'
+                : chosen.includes('Machine')
+                  ? 'Machine'
+                  : 'Cable',
+            ];
+            closeModal();
+            document.getElementById('save-feedback').style.display = '';
+            renderBuilder();
+            toast(`${chosen} added`);
+          })
+        );
+        document.getElementById('feedback-modal').classList.add('open');
+      }
+      document.getElementById('close-modal').addEventListener('click', () => {
+        document.getElementById('save-feedback').style.display = '';
+      });
+      let toastTimer;
+      function toast(message) {
+        const el = document.getElementById('toast');
+        el.textContent = message;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+      }
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeModal();
+        if (activeScreen === 'builder' && event.key === 'ArrowRight')
+          moveDay(1);
+        if (activeScreen === 'builder' && event.key === 'ArrowLeft')
+          moveDay(-1);
+      });
+      renderBuilder();
+      renderCatalog();
+      showScreen('today');
+    </script>
+  </body>
+</html>
