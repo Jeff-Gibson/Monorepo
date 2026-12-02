@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+  resolveDefaultWorkoutSqlitePath,
   resolveWorkoutSqlitePath,
   createWorkoutSqliteRpcManager,
+  WorkoutRpcBadRequestError,
   type RuntimeDataAccessModule,
 } from './sqlite-rpc-server';
 import * as workoutDataAccess from '@monorepo/workout-data-access';
@@ -12,8 +14,9 @@ import * as workoutDataAccess from '@monorepo/workout-data-access';
 describe('Seam 2: Workout SQLite RPC Server & Isolated Database Lifecycle', () => {
   const workspaceRoot = resolve(import.meta.dirname, '../../..');
 
-  it('defaults to apps/workout-mobile/.workout-local.sqlite when WORKOUT_SQLITE_PATH and WORKOUT_DB_PATH are unset, and honors environment variable overrides', () => {
+  it('defaults to apps/workout-mobile/.workout-local.sqlite when WORKOUT_SQLITE_PATH is unset, and honors WORKOUT_SQLITE_PATH overrides', () => {
     const defaultPath = resolveWorkoutSqlitePath(workspaceRoot, {});
+    expect(defaultPath).toBe(resolveDefaultWorkoutSqlitePath(workspaceRoot));
     expect(defaultPath).toBe(
       resolve(workspaceRoot, 'apps/workout-mobile/.workout-local.sqlite')
     );
@@ -24,13 +27,87 @@ describe('Seam 2: Workout SQLite RPC Server & Isolated Database Lifecycle', () =
     expect(customSqlitePath).toBe(
       resolve(workspaceRoot, 'tmp/e2e-workout.sqlite')
     );
+  });
 
-    const customDbPath = resolveWorkoutSqlitePath(workspaceRoot, {
-      WORKOUT_DB_PATH: 'tmp/alt-e2e-workout.sqlite',
-    });
-    expect(customDbPath).toBe(
-      resolve(workspaceRoot, 'tmp/alt-e2e-workout.sqlite')
+  it('refuses to resetDatabase or resetOnBoot against the default local development database and throws WorkoutRpcBadRequestError (HTTP 400)', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'workout-rpc-default-guard-'));
+    const simulatedDefaultDbPath = join(tempDir, '.workout-local.sqlite');
+
+    // First populate the default database with a custom exercise
+    const seedDb = await workoutDataAccess.createSqliteWorkoutDatabase(
+      simulatedDefaultDbPath
     );
+    const seedExerciseRepo = new workoutDataAccess.SqliteExerciseRepository(
+      seedDb
+    );
+    await seedExerciseRepo.createCustom({
+      name: 'Local Dev Custom Exercise',
+      primaryMuscleGroup: 'Chest',
+      secondaryMuscleGroups: [],
+      equipmentType: 'Dumbbell',
+      minLoadIncrement: 5,
+    });
+    await seedDb.close();
+
+    const manager = createWorkoutSqliteRpcManager({
+      sqliteFilePath: simulatedDefaultDbPath,
+      defaultSqliteFilePath: simulatedDefaultDbPath,
+      resetOnBoot: true,
+      loadDataAccessModule: async () =>
+        workoutDataAccess as unknown as RuntimeDataAccessModule,
+    });
+
+    try {
+      // Confirm resetOnBoot did NOT wipe the default local development database
+      const existingExercises = (await manager.dispatch({
+        repository: 'exercise',
+        method: 'listAll',
+        args: [],
+      })) as unknown[];
+      expect(existingExercises.length).toBe(91);
+
+      await expect(
+        manager.dispatch({
+          repository: '__admin',
+          method: 'resetDatabase',
+          args: [],
+        })
+      ).rejects.toThrowError(WorkoutRpcBadRequestError);
+
+      try {
+        await manager.resetDatabase();
+      } catch (err) {
+        expect(err).toBeInstanceOf(WorkoutRpcBadRequestError);
+        expect((err as WorkoutRpcBadRequestError).statusCode).toBe(400);
+      }
+
+      // Confirm the default local development database still has 91 exercises
+      const afterBlockedReset = (await manager.dispatch({
+        repository: 'exercise',
+        method: 'listAll',
+        args: [],
+      })) as unknown[];
+      expect(afterBlockedReset.length).toBe(91);
+
+      await expect(
+        manager.dispatch({
+          repository: 'unknownRepo',
+          method: 'listAll',
+          args: [],
+        })
+      ).rejects.toThrowError(WorkoutRpcBadRequestError);
+
+      await expect(
+        manager.dispatch({
+          repository: 'exercise',
+          method: 'unknownMethod',
+          args: [],
+        })
+      ).rejects.toThrowError(WorkoutRpcBadRequestError);
+    } finally {
+      await manager.close();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('boots against an isolated SQLite file, executes repository RPC calls, and resets the SQLite database to a clean seeded state via __admin.resetDatabase', async () => {
@@ -39,6 +116,7 @@ describe('Seam 2: Workout SQLite RPC Server & Isolated Database Lifecycle', () =
 
     const manager = createWorkoutSqliteRpcManager({
       sqliteFilePath: isolatedDbPath,
+      defaultSqliteFilePath: resolveDefaultWorkoutSqlitePath(workspaceRoot),
       resetOnBoot: true,
       loadDataAccessModule: async () =>
         workoutDataAccess as unknown as RuntimeDataAccessModule,

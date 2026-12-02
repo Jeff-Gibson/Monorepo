@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 const workspaceRoot = resolve(import.meta.dirname, '../..');
 const e2eSqlitePath =
   process.env.WORKOUT_SQLITE_PATH ??
-  process.env.WORKOUT_DB_PATH ??
   resolve(workspaceRoot, 'tmp/e2e/workout-mobile-e2e.sqlite');
 
 export default defineConfig({
@@ -41,7 +40,6 @@ export default defineConfig({
     env: {
       ...process.env,
       WORKOUT_SQLITE_PATH: e2eSqlitePath,
-      WORKOUT_DB_PATH: e2eSqlitePath,
       WORKOUT_E2E_RESET_ON_BOOT: '1',
     },
   },

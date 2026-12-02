@@ -1,25 +1,33 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 export interface WorkoutSqliteEnv {
   readonly WORKOUT_SQLITE_PATH?: string;
-  readonly WORKOUT_DB_PATH?: string;
   readonly WORKOUT_E2E_RESET_ON_BOOT?: string;
+}
+
+export function resolveDefaultWorkoutSqlitePath(workspaceRoot: string): string {
+  return resolve(workspaceRoot, 'apps/workout-mobile/.workout-local.sqlite');
 }
 
 export function resolveWorkoutSqlitePath(
   workspaceRoot: string,
   env: WorkoutSqliteEnv = process.env
 ): string {
-  const configured =
-    env.WORKOUT_SQLITE_PATH?.trim() || env.WORKOUT_DB_PATH?.trim();
+  const configured = env.WORKOUT_SQLITE_PATH?.trim();
   if (!configured) {
-    return resolve(workspaceRoot, 'apps/workout-mobile/.workout-local.sqlite');
-  }
-  if (configured === ':memory:') {
-    return ':memory:';
+    return resolveDefaultWorkoutSqlitePath(workspaceRoot);
   }
   return resolve(workspaceRoot, configured);
+}
+
+export class WorkoutRpcBadRequestError extends Error {
+  readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkoutRpcBadRequestError';
+  }
 }
 
 export interface WorkoutRpcPayload {
@@ -29,11 +37,14 @@ export interface WorkoutRpcPayload {
 }
 
 export interface RuntimeWorkoutDatabase {
-  readonly sqlite: {
-    exec(sql: string): void;
-  };
+  reset(): Promise<void>;
   close(): Promise<void>;
 }
+
+export type RuntimeRepositoryMap = Record<
+  string,
+  Record<string, (...args: unknown[]) => Promise<unknown>>
+>;
 
 export interface RuntimeDataAccessModule {
   createSqliteWorkoutDatabase: (
@@ -52,6 +63,7 @@ export interface RuntimeDataAccessModule {
 
 export interface WorkoutSqliteRpcManagerOptions {
   readonly sqliteFilePath: string;
+  readonly defaultSqliteFilePath?: string;
   readonly resetOnBoot?: boolean;
   readonly loadDataAccessModule: () => Promise<RuntimeDataAccessModule>;
 }
@@ -63,74 +75,59 @@ export interface WorkoutSqliteRpcManager {
   close(): Promise<void>;
 }
 
-const RESET_TABLES_SQL = `
-  DELETE FROM set_rows;
-  DELETE FROM exercise_slots;
-  DELETE FROM workouts;
-  DELETE FROM microcycles;
-  DELETE FROM mesocycles;
-  DELETE FROM equipment_profiles;
-  DELETE FROM exercises;
-`;
+function createRepositories(
+  mod: RuntimeDataAccessModule,
+  db: RuntimeWorkoutDatabase
+): RuntimeRepositoryMap {
+  return {
+    exercise: new mod.SqliteExerciseRepository(db),
+    equipmentProfile: new mod.SqliteEquipmentProfileRepository(db),
+    mesocycle: new mod.SqliteMesocycleRepository(db),
+  };
+}
 
 export function createWorkoutSqliteRpcManager(
   options: WorkoutSqliteRpcManagerOptions
 ): WorkoutSqliteRpcManager {
-  const { sqliteFilePath, resetOnBoot = false, loadDataAccessModule } = options;
+  const {
+    sqliteFilePath,
+    defaultSqliteFilePath,
+    resetOnBoot = false,
+    loadDataAccessModule,
+  } = options;
+
+  const isResetAllowed =
+    !defaultSqliteFilePath || sqliteFilePath !== defaultSqliteFilePath;
 
   let hasBooted = false;
   let activeDb: RuntimeWorkoutDatabase | null = null;
   let statePromise: Promise<{
     db: RuntimeWorkoutDatabase;
-    repos: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+    repos: RuntimeRepositoryMap;
   }> | null = null;
 
-  const ensureParentDir = () => {
-    if (sqliteFilePath !== ':memory:') {
-      mkdirSync(dirname(sqliteFilePath), { recursive: true });
+  const assertResetAllowed = () => {
+    if (!isResetAllowed) {
+      throw new WorkoutRpcBadRequestError(
+        `Refusing to reset default local development SQLite database (${sqliteFilePath}). Configure WORKOUT_SQLITE_PATH to reset an isolated database.`
+      );
     }
   };
 
   const getState = () => {
     if (!statePromise) {
       statePromise = (async () => {
-        ensureParentDir();
-        if (!hasBooted && resetOnBoot && sqliteFilePath !== ':memory:') {
-          try {
-            rmSync(sqliteFilePath, { force: true });
-          } catch {
-            // If file is already open, in-place table reset below will handle it
-          }
-        }
+        mkdirSync(dirname(sqliteFilePath), { recursive: true });
         const mod = await loadDataAccessModule();
         const db = await mod.createSqliteWorkoutDatabase(sqliteFilePath);
-        if (!hasBooted && resetOnBoot) {
-          db.sqlite.exec(RESET_TABLES_SQL);
-          await db.close();
-          const reseededDb = await mod.createSqliteWorkoutDatabase(sqliteFilePath);
-          activeDb = reseededDb;
-          hasBooted = true;
-          return {
-            db: reseededDb,
-            repos: {
-              exercise: new mod.SqliteExerciseRepository(reseededDb),
-              equipmentProfile: new mod.SqliteEquipmentProfileRepository(
-                reseededDb
-              ),
-              mesocycle: new mod.SqliteMesocycleRepository(reseededDb),
-            },
-          };
+        if (!hasBooted && resetOnBoot && isResetAllowed) {
+          await db.reset();
         }
-
         activeDb = db;
         hasBooted = true;
         return {
           db,
-          repos: {
-            exercise: new mod.SqliteExerciseRepository(db),
-            equipmentProfile: new mod.SqliteEquipmentProfileRepository(db),
-            mesocycle: new mod.SqliteMesocycleRepository(db),
-          },
+          repos: createRepositories(mod, db),
         };
       })();
     }
@@ -141,12 +138,9 @@ export function createWorkoutSqliteRpcManager(
     reset: true;
     sqliteFilePath: string;
   }> => {
+    assertResetAllowed();
     const current = await getState();
-    current.db.sqlite.exec(RESET_TABLES_SQL);
-    await current.db.close();
-    activeDb = null;
-    statePromise = null;
-    await getState();
+    await current.db.reset();
     return {
       reset: true,
       sqliteFilePath,
@@ -174,21 +168,22 @@ export function createWorkoutSqliteRpcManager(
       if (methodName === 'resetDatabase') {
         return resetDatabase();
       }
-      if (methodName === 'getDatabaseInfo') {
-        return { sqliteFilePath };
-      }
-      throw new Error(`Unknown method: __admin.${String(methodName)}`);
+      throw new WorkoutRpcBadRequestError(
+        `Unknown method: __admin.${String(methodName)}`
+      );
     }
 
     const { repos } = await getState();
     if (!repoName || !(repoName in repos)) {
-      throw new Error(`Unknown repository: ${String(repoName)}`);
+      throw new WorkoutRpcBadRequestError(
+        `Unknown repository: ${String(repoName)}`
+      );
     }
 
     const targetRepo = repos[repoName];
     const fn = methodName ? targetRepo[methodName] : undefined;
     if (typeof fn !== 'function') {
-      throw new Error(
+      throw new WorkoutRpcBadRequestError(
         `Unknown method: ${String(repoName)}.${String(methodName)}`
       );
     }

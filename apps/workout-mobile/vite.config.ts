@@ -2,12 +2,15 @@ import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   createWorkoutSqliteRpcManager,
+  resolveDefaultWorkoutSqlitePath,
   resolveWorkoutSqlitePath,
+  WorkoutRpcBadRequestError,
   type RuntimeDataAccessModule,
   type WorkoutRpcPayload,
 } from './src/sqlite-rpc-server.ts';
 
 const workspaceRoot = resolve(import.meta.dirname, '../..');
+const defaultSqliteFilePath = resolveDefaultWorkoutSqlitePath(workspaceRoot);
 const sqliteFilePath = resolveWorkoutSqlitePath(workspaceRoot, process.env);
 const resetOnBoot = process.env.WORKOUT_E2E_RESET_ON_BOOT === '1';
 const dataAccessEntryPath = resolve(
@@ -65,6 +68,7 @@ export default {
       }) {
         const rpcManager = createWorkoutSqliteRpcManager({
           sqliteFilePath,
+          defaultSqliteFilePath,
           resetOnBoot,
           loadDataAccessModule: async () => {
             const mod = await server.ssrLoadModule(dataAccessEntryPath);
@@ -86,7 +90,8 @@ export default {
             res.end(JSON.stringify({ result }));
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
-            res.statusCode = message.startsWith('Unknown ') ? 400 : 500;
+            res.statusCode =
+              err instanceof WorkoutRpcBadRequestError ? err.statusCode : 500;
             res.setHeader('Content-Type', 'application/json');
             res.end(
               JSON.stringify({

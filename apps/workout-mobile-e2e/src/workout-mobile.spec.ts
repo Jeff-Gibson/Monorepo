@@ -180,7 +180,7 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
 
     // Step 1: Configure Mesocycle (Upper / Lower template, 4 Workouts/Wk, 5 Microcycles)
     const step1 = page.getByTestId('meso-builder-step-1');
-    await step1.getByLabel('Mesocycle Name').fill('E2E Hypertrophy Block #1');
+    await step1.getByLabel('Mesocycle Name').fill('E2E Hypertrophy Mesocycle #1');
     await step1.getByTestId('step-1-next').click();
 
     // Step 2: Verify Systemic Recovery Budget and proceed to Step 3
@@ -201,7 +201,7 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     const matrix = page.getByTestId('mesocycle-calendar-matrix');
     await expect(matrix).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'E2E Hypertrophy Block #1' })
+      page.getByRole('heading', { name: 'E2E Hypertrophy Mesocycle #1' })
     ).toBeVisible();
     await expect(page.getByTestId('matrix-cell-w1-d1')).toContainText('NEXT');
     await expect(page.getByTestId('matrix-cell-w5-d4')).toContainText(
