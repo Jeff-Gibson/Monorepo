@@ -371,10 +371,7 @@ export class SqliteMesocycleRepository implements MesocycleRepository {
     return this.hydrateMesocycle(row, false);
   }
 
-  async softDelete(
-    id: string,
-    deletedAt?: string
-  ): Promise<Mesocycle | null> {
+  async softDelete(id: string, deletedAt?: string): Promise<Mesocycle | null> {
     const existing = await this.findById(id, { includeDeleted: true });
     if (!existing) {
       return null;

@@ -141,10 +141,7 @@ export function checkModuleBoundaries(
         }
 
         for (const [pkgName, depProject] of projectByPackageName.entries()) {
-          if (
-            specifier === pkgName ||
-            specifier.startsWith(`${pkgName}/`)
-          ) {
+          if (specifier === pkgName || specifier.startsWith(`${pkgName}/`)) {
             if (depProject.scopeTag !== project.scopeTag) {
               errors.push(
                 `[${project.name}] Scope boundary violation in ${file}: "${project.scopeTag}" cannot depend on "${depProject.scopeTag}" (${pkgName}).`

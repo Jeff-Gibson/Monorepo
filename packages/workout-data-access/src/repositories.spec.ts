@@ -274,9 +274,7 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     const frontSquat = SEEDED_EXERCISES.find(
       (e) => e.name === 'Barbell Front Squat'
     )!;
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     const initialMeso = createMaterializedMesocycle({
       name: 'Live Logger Block',
@@ -736,9 +734,7 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     // Hack Squat: Primary = Quads, Secondary = ['Glutes']
     const hackSquat = SEEDED_EXERCISES.find((e) => e.name === 'Hack Squat')!;
     // Seated Leg Curl: Primary = Hamstrings
-    const legCurl = SEEDED_EXERCISES.find(
-      (e) => e.name === 'Seated Leg Curl'
-    )!;
+    const legCurl = SEEDED_EXERCISES.find((e) => e.name === 'Seated Leg Curl')!;
 
     const block2 = createMaterializedMesocycle({
       name: 'Upper / Lower Block #2',
@@ -1006,4 +1002,3 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     expect(await mesoRepo.findAll()).toEqual([]);
   });
 });
-

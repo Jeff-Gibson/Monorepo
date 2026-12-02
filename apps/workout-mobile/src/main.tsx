@@ -7,7 +7,11 @@ import {
   MesocycleRepository,
 } from '@monorepo/workout-data-access';
 
-async function rpc<T>(repository: string, method: string, args: unknown[] = []): Promise<T> {
+async function rpc<T>(
+  repository: string,
+  method: string,
+  args: unknown[] = []
+): Promise<T> {
   const response = await fetch('/api/rpc', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,7 +50,8 @@ const mesocycleRepository: MesocycleRepository = {
   findById: (id, options) => rpc('mesocycle', 'findById', [id, options]),
   findAll: (options) => rpc('mesocycle', 'findAll', [options]),
   findActive: () => rpc('mesocycle', 'findActive', []),
-  softDelete: (id, deletedAt) => rpc('mesocycle', 'softDelete', [id, deletedAt]),
+  softDelete: (id, deletedAt) =>
+    rpc('mesocycle', 'softDelete', [id, deletedAt]),
   startWorkout: (mesocycleId, workoutId, now) =>
     rpc('mesocycle', 'startWorkout', [mesocycleId, workoutId, now]),
   saveSetRow: (mesocycleId, setRowId, patch, now) =>

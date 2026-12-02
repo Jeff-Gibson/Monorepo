@@ -43,7 +43,9 @@ export function mapRowToExercise(row: ExerciseRow): Exercise {
 
 export function queryActiveExercises(db: WorkoutDatabase): Exercise[] {
   const rows = db.sqlite
-    .prepare('SELECT * FROM exercises WHERE deleted_at IS NULL ORDER BY rowid ASC')
+    .prepare(
+      'SELECT * FROM exercises WHERE deleted_at IS NULL ORDER BY rowid ASC'
+    )
     .all() as unknown as ExerciseRow[];
   return rows.map(mapRowToExercise);
 }
