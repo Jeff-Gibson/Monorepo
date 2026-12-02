@@ -15,6 +15,8 @@ import {
   getWeek1TargetDirectSets,
   generateDraftWorkoutSchedule,
   autoFillExerciseSlots,
+  removeExerciseSlotFromDraftWorkout,
+  replaceExerciseInDraftSlot,
   createMaterializedMesocycle,
   calculateWeeklyDirectSets,
   getMesocycleMatrixSummary,
@@ -2737,5 +2739,341 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       targetLoad: 225,
       targetReps: 8,
     });
+  });
+});
+
+describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycle Draft Building', () => {
+  it('removes an Exercise Slot from a draft Workout and leaves it out, compacting remaining slot order so the materialized plan drops that muscle work entirely (e.g. forearm work) while untouched days keep their volume', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize', // MEV = 10
+      Quads: 'Emphasize', // MEV = 8
+      'Side Delts': 'Emphasize', // MEV = 10
+      Back: 'Grow', // MEV = 10
+      Hamstrings: 'Grow', // MEV = 6
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    const filledDraft = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+    });
+
+    // Upper Body A (Day 1) holds one slot per upper-body Muscle Group, ending with Rear Delts (2 sets) and Forearms (2 sets)
+    const upperBodyA = filledDraft.find((d) => d.label === 'Upper Body A')!;
+    expect(upperBodyA.slots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Side Delts',
+      'Rear Delts',
+      'Biceps',
+      'Triceps',
+      'Forearms',
+    ]);
+
+    // Rear Delt work is split across Upper Body A (Day 1) and Upper Body B (Day 3)
+    const upperBodyB = filledDraft.find((d) => d.label === 'Upper Body B')!;
+    const rearDeltSlotIdDay1 = upperBodyA.slots.find(
+      (s) => s.muscleGroup === 'Rear Delts'
+    )!.id;
+    const rearDeltSlotIdDay3 = upperBodyB.slots.find(
+      (s) => s.muscleGroup === 'Rear Delts'
+    )!.id;
+    const forearmSlotId = upperBodyA.slots.find(
+      (s) => s.muscleGroup === 'Forearms'
+    )!.id;
+
+    // Removing a slot that does not exist is a no-op returning the same draft
+    const missingSlotNoOp = removeExerciseSlotFromDraftWorkout(filledDraft, {
+      dayNumber: 1,
+      slotId: 'does-not-exist',
+    });
+    expect(missingSlotNoOp).toBe(filledDraft);
+
+    // The user removes rear delt work from the block, starting with the Day 1 slot: the slots after it compact to contiguous orderIndex
+    const draftAfterRearDeltRemoval = removeExerciseSlotFromDraftWorkout(
+      filledDraft,
+      { dayNumber: 1, slotId: rearDeltSlotIdDay1 }
+    );
+    expect(draftAfterRearDeltRemoval).not.toBe(filledDraft);
+
+    const upperAAfterRearDelt = draftAfterRearDeltRemoval.find(
+      (d) => d.label === 'Upper Body A'
+    )!;
+    expect(upperAAfterRearDelt.slots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Side Delts',
+      'Biceps',
+      'Triceps',
+      'Forearms',
+    ]);
+    expect(upperAAfterRearDelt.slots.map((s) => s.orderIndex)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+
+    // The removal is pure: the original draft still holds all 7 slots
+    expect(upperBodyA.slots.length).toBe(7);
+
+    // The user then drops forearm work entirely
+    const draftAfterForearmRemoval = removeExerciseSlotFromDraftWorkout(
+      draftAfterRearDeltRemoval,
+      { dayNumber: 1, slotId: forearmSlotId }
+    );
+
+    const upperAAfterForearm = draftAfterForearmRemoval.find(
+      (d) => d.label === 'Upper Body A'
+    )!;
+    expect(upperAAfterForearm.slots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Side Delts',
+      'Biceps',
+      'Triceps',
+    ]);
+    expect(upperAAfterForearm.slots.map((s) => s.orderIndex)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+
+    // ...and finally the Day 3 Rear Delts slot, so no rear delt work survives in the block
+    const draftAfterAllRemovals = removeExerciseSlotFromDraftWorkout(
+      draftAfterForearmRemoval,
+      { dayNumber: 3, slotId: rearDeltSlotIdDay3 }
+    );
+
+    const upperBAfterRearDelt = draftAfterAllRemovals.find(
+      (d) => d.label === 'Upper Body B'
+    )!;
+    expect(upperBAfterRearDelt.slots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Side Delts',
+      'Biceps',
+      'Triceps',
+    ]);
+    expect(upperBAfterRearDelt.slots.map((s) => s.orderIndex)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+
+    // Untouched days keep their slots and the very same workout objects
+    expect(draftAfterAllRemovals.find((d) => d.dayNumber === 2)).toBe(
+      filledDraft.find((d) => d.dayNumber === 2)
+    );
+    expect(
+      draftAfterAllRemovals
+        .find((d) => d.dayNumber === 2)!
+        .slots.map((s) => s.muscleGroup)
+    ).toEqual(['Quads', 'Hamstrings', 'Calves']);
+    expect(
+      draftAfterAllRemovals
+        .find((d) => d.dayNumber === 4)!
+        .slots.map((s) => s.muscleGroup)
+    ).toEqual(['Quads', 'Hamstrings', 'Calves']);
+
+    // Materialize the curated draft: user-removed slots never reach the plan in any week
+    const mesocycle = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #3',
+      workoutsPerWeek: 4,
+      microcycleCount: 5,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: draftAfterAllRemovals,
+      now: '2026-10-01T08:00:00.000Z',
+    });
+
+    for (const microcycle of mesocycle.microcycles) {
+      for (const workout of microcycle.workouts) {
+        expect(
+          workout.exerciseSlots.some(
+            (s) =>
+              s.muscleGroup === 'Rear Delts' || s.muscleGroup === 'Forearms'
+          )
+        ).toBe(false);
+      }
+
+      const day1 = microcycle.workouts.find((w) => w.dayNumber === 1)!;
+      expect(day1.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
+        'Chest',
+        'Back',
+        'Side Delts',
+        'Biceps',
+        'Triceps',
+      ]);
+      expect(day1.exerciseSlots.map((s) => s.orderIndex)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+
+      const day3 = microcycle.workouts.find((w) => w.dayNumber === 3)!;
+      expect(day3.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
+        'Chest',
+        'Back',
+        'Side Delts',
+        'Biceps',
+        'Triceps',
+      ]);
+      expect(day3.exerciseSlots.map((s) => s.orderIndex)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+    }
+
+    // Week 1 direct sets: Rear Delts and Forearms dropped to 0 while every kept muscle holds its landmark-seeded volume
+    const week1DirectSets = calculateWeeklyDirectSets(
+      mesocycle.microcycles[0],
+      SEEDED_EXERCISES
+    );
+    expect(week1DirectSets).toEqual({
+      Chest: 10,
+      Back: 10,
+      Quads: 8,
+      Hamstrings: 6,
+      Glutes: 0,
+      Calves: 6,
+      'Front Delts': 0,
+      'Side Delts': 10,
+      'Rear Delts': 0,
+      Biceps: 6,
+      Triceps: 6,
+      Traps: 0,
+      Forearms: 0,
+      Abs: 0,
+    });
+  });
+
+  it('removes the Exercise from a draft Exercise Slot and replaces it with a different Exercise, realigning the slot to the replacement Exercise’s Primary Muscle Group while keeping its position and planned set counts', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      'Side Delts': 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    const filledDraft = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+    });
+
+    const upperBodyA = filledDraft.find((d) => d.label === 'Upper Body A')!;
+    const forearmSlot = upperBodyA.slots.find(
+      (s) => s.muscleGroup === 'Forearms'
+    )!;
+    const barbellWristCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Wrist Curl'
+    )!;
+    const cableReverseCurl = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Cable Reverse Curl'
+    )!;
+    const cableCrunch = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Kneeling Cable Crunch'
+    )!;
+
+    // autoFillExerciseSlots assigned the first Forearms candidate to the slot
+    expect(forearmSlot.exerciseId).toBe(barbellWristCurl.id);
+    expect(forearmSlot.week1SetCount).toBe(2);
+    expect(forearmSlot.deloadSetCount).toBe(1);
+
+    // Replacing with the Exercise already in the slot is a no-op returning the same draft
+    const sameExerciseNoOp = replaceExerciseInDraftSlot(filledDraft, {
+      dayNumber: 1,
+      slotId: forearmSlot.id,
+      newExerciseId: barbellWristCurl.id,
+      exercises: SEEDED_EXERCISES,
+    });
+    expect(sameExerciseNoOp).toBe(filledDraft);
+
+    // The user swaps the auto-filled Barbell Wrist Curl for Cable Reverse Curl: same Muscle Group, different Exercise, same slot identity and set plan
+    const draftWithCableCurl = replaceExerciseInDraftSlot(filledDraft, {
+      dayNumber: 1,
+      slotId: forearmSlot.id,
+      newExerciseId: cableReverseCurl.id,
+      exercises: SEEDED_EXERCISES,
+    });
+
+    const slotAfterCableCurl = draftWithCableCurl
+      .find((d) => d.label === 'Upper Body A')!
+      .slots.find((s) => s.id === forearmSlot.id)!;
+    expect(slotAfterCableCurl.exerciseId).toBe(cableReverseCurl.id);
+    expect(slotAfterCableCurl.muscleGroup).toBe('Forearms');
+    expect(slotAfterCableCurl.orderIndex).toBe(forearmSlot.orderIndex);
+    expect(slotAfterCableCurl.week1SetCount).toBe(forearmSlot.week1SetCount);
+    expect(slotAfterCableCurl.deloadSetCount).toBe(forearmSlot.deloadSetCount);
+    expect(
+      draftWithCableCurl.find((d) => d.label === 'Upper Body A')!.slots.length
+    ).toBe(upperBodyA.slots.length);
+
+    // Untouched days share the very same workout objects
+    expect(draftWithCableCurl.find((d) => d.dayNumber === 2)).toBe(
+      filledDraft.find((d) => d.dayNumber === 2)
+    );
+
+    // The user then trades forearm work for ab work: the slot realigns to the replacement’s Primary Muscle Group
+    const draftWithCrunch = replaceExerciseInDraftSlot(draftWithCableCurl, {
+      dayNumber: 1,
+      slotId: forearmSlot.id,
+      newExerciseId: cableCrunch.id,
+      exercises: SEEDED_EXERCISES,
+    });
+
+    const slotAfterCrunch = draftWithCrunch
+      .find((d) => d.label === 'Upper Body A')!
+      .slots.find((s) => s.id === forearmSlot.id)!;
+    expect(slotAfterCrunch.exerciseId).toBe(cableCrunch.id);
+    expect(slotAfterCrunch.muscleGroup).toBe('Abs');
+    expect(slotAfterCrunch.orderIndex).toBe(forearmSlot.orderIndex);
+    expect(slotAfterCrunch.week1SetCount).toBe(2);
+    expect(slotAfterCrunch.deloadSetCount).toBe(1);
+
+    // Materialize the replaced draft: the slot keeps its tail position but now trains Abs
+    const mesocycle = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #4',
+      workoutsPerWeek: 4,
+      microcycleCount: 5,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: draftWithCrunch,
+      now: '2026-10-15T08:00:00.000Z',
+    });
+
+    const week1Day1 = mesocycle.microcycles[0].workouts.find(
+      (w) => w.dayNumber === 1
+    )!;
+    expect(week1Day1.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Side Delts',
+      'Rear Delts',
+      'Biceps',
+      'Triceps',
+      'Abs',
+    ]);
+    expect(week1Day1.exerciseSlots[6]).toMatchObject({
+      orderIndex: 7,
+      muscleGroup: 'Abs',
+      exerciseId: cableCrunch.id,
+    });
+    expect(week1Day1.exerciseSlots[6].setRows.length).toBe(2);
+
+    // The slot’s 2 weekly sets now count as direct Ab sets instead of Forearm sets, while kept slots hold their volume
+    const week1DirectSets = calculateWeeklyDirectSets(
+      mesocycle.microcycles[0],
+      SEEDED_EXERCISES
+    );
+    expect(week1DirectSets.Forearms).toBe(0);
+    expect(week1DirectSets.Abs).toBe(2);
+    expect(week1DirectSets['Rear Delts']).toBe(4);
+    expect(week1DirectSets.Biceps).toBe(6);
+    expect(week1DirectSets.Chest).toBe(10);
   });
 });
