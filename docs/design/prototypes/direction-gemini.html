@@ -1,0 +1,2084 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Autoregulated Hypertrophy — Quiet Instrument</title>
+    <style>
+      :root {
+        /* Quiet Instrument Palette — Soft dark slate, low contrast glare, muted eucalyptus & steel */
+        --bg-canvas: #0f1216;
+        --bg-device: #15191f;
+        --bg-surface: #1d222a;
+        --bg-elevated: #252b35;
+        --bg-hover: #2d3440;
+        --border: #2c333f;
+        --border-soft: #232933;
+
+        --text-main: #d8dee9;
+        --text-sub: #8f99ab;
+        --text-dim: #636d7e;
+
+        /* Desaturated calm accents */
+        --accent: #7fa99b;
+        --accent-ink: #121816;
+        --accent-soft: rgba(127, 169, 155, 0.14);
+        --accent-border: rgba(127, 169, 155, 0.35);
+
+        --steel: #81a1c1;
+        --steel-soft: rgba(129, 161, 193, 0.14);
+        --warm: #d08770;
+        --warm-soft: rgba(208, 135, 112, 0.14);
+
+        --font-sans:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica,
+          Arial, sans-serif;
+        --font-mono:
+          ui-monospace, 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body {
+        background: var(--bg-canvas);
+        color: var(--text-main);
+        font-family: var(--font-sans);
+        height: 100%;
+        overflow: hidden;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+
+      /* Responsive Phone Container: full screen on mobile, 393x851 centered frame on desktop */
+      .pixel-device {
+        width: 100%;
+        max-width: 393px;
+        height: 100dvh;
+        max-height: 851px;
+        background: var(--bg-device);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+
+      @media (min-width: 440px) {
+        .pixel-device {
+          height: 851px;
+          border-radius: 34px;
+          border: 6px solid #232832;
+          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+        }
+      }
+
+      /* Status Bar */
+      .status-bar {
+        height: 30px;
+        padding: 0 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-dim);
+        background: var(--bg-device);
+        flex-shrink: 0;
+      }
+
+      /* Screen Views */
+      .screen {
+        display: none;
+        flex: 1;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .screen.active {
+        display: flex;
+      }
+
+      /* Top Header */
+      .top-header {
+        padding: 10px 18px 12px;
+        border-bottom: 1px solid var(--border-soft);
+        background: var(--bg-device);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .header-title {
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+        color: var(--text-main);
+        line-height: 1.25;
+      }
+
+      .header-sub {
+        font-size: 12px;
+        color: var(--text-sub);
+        margin-top: 2px;
+      }
+
+      .screen-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .screen-body::-webkit-scrollbar {
+        width: 0;
+      }
+
+      /* Buttons */
+      .icon-btn {
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-main);
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .icon-btn:active {
+        background: var(--bg-hover);
+      }
+
+      .btn-primary {
+        width: 100%;
+        min-height: 50px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: none;
+        border-radius: 12px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.2px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+
+      .btn-primary:active {
+        opacity: 0.9;
+      }
+
+      .bottom-cta-wrap {
+        padding: 12px 16px;
+        background: var(--bg-device);
+        border-top: 1px solid var(--border-soft);
+        flex-shrink: 0;
+      }
+
+      /* ================================================================= */
+      /* 1. TODAY PREVIEW & ACTIVE LOGGER                                  */
+      /* ================================================================= */
+      .today-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .today-slot {
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 15px 16px;
+        min-height: 66px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 3px;
+      }
+
+      .today-muscle {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--accent);
+      }
+
+      .today-exercise {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--text-main);
+      }
+
+      /* Active Logger */
+      .bio-trigger-bar {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .bio-btn {
+        min-height: 46px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-main);
+        padding: 8px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .bio-btn-label {
+        font-size: 11px;
+        color: var(--text-sub);
+        display: block;
+      }
+
+      .bio-btn-val {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        margin-top: 2px;
+        display: block;
+      }
+
+      .set-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .set-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 8px 10px;
+        display: grid;
+        grid-template-columns: 28px 1fr 1fr 46px;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .set-card.done {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+      }
+
+      .set-idx {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-sub);
+        text-align: center;
+      }
+
+      .stepper-input {
+        display: flex;
+        align-items: center;
+        background: var(--bg-device);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        height: 44px;
+        overflow: hidden;
+      }
+
+      .step-tap {
+        width: 34px;
+        height: 100%;
+        background: transparent;
+        border: none;
+        color: var(--text-sub);
+        font-size: 16px;
+        cursor: pointer;
+      }
+
+      .num-input {
+        width: 100%;
+        background: transparent;
+        border: none;
+        color: var(--text-main);
+        font-family: var(--font-mono);
+        font-size: 14px;
+        font-weight: 600;
+        text-align: center;
+        outline: none;
+      }
+
+      .check-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        border: 1.5px solid var(--border);
+        background: var(--bg-device);
+        color: transparent;
+        font-size: 16px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        justify-self: end;
+      }
+
+      .set-card.done .check-btn {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .add-set-btn {
+        min-height: 46px;
+        border-radius: 10px;
+        border: 1px dashed var(--border);
+        background: transparent;
+        color: var(--text-sub);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      /* Biofeedback Pop-ups */
+      .modal-overlay {
+        position: absolute;
+        inset: 0;
+        background: rgba(12, 15, 19, 0.78);
+        backdrop-filter: blur(4px);
+        z-index: 40;
+        display: none;
+        align-items: flex-end;
+        justify-content: center;
+      }
+
+      .modal-overlay.open {
+        display: flex;
+      }
+
+      .popup-sheet {
+        width: 100%;
+        background: var(--bg-surface);
+        border-top: 1px solid var(--border);
+        border-radius: 20px 20px 0 0;
+        padding: 16px 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .popup-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .popup-title {
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .scale-block {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .scale-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-sub);
+      }
+
+      .scale-grid {
+        display: grid;
+        gap: 8px;
+      }
+
+      .scale-grid.cols-3 {
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .scale-grid.cols-4 {
+        grid-template-columns: repeat(4, 1fr);
+      }
+
+      .scale-btn {
+        min-height: 48px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-device);
+        color: var(--text-sub);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        cursor: pointer;
+      }
+
+      .scale-btn .num {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text-main);
+      }
+
+      .scale-btn .word {
+        font-size: 10px;
+      }
+
+      .scale-btn.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .scale-btn.active .num,
+      .scale-btn.active .word {
+        color: var(--accent-ink);
+      }
+
+      /* ================================================================= */
+      /* 2. MESOCYCLES (BUILDER STEP 3: SWIPEABLE DAYS + REMOVABLE SLOTS)  */
+      /* ================================================================= */
+      .day-nav-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 10px 16px 0;
+        flex-shrink: 0;
+      }
+
+      .day-pills {
+        display: flex;
+        gap: 6px;
+        flex: 1;
+        justify-content: center;
+      }
+
+      .day-num-btn {
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-sub);
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .day-num-btn.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      /* Touch-drag Swipe Viewport */
+      .swipe-viewport {
+        flex: 1;
+        overflow: hidden;
+        position: relative;
+        touch-action: pan-y;
+        user-select: none;
+      }
+
+      .swipe-track {
+        display: flex;
+        width: 400%;
+        height: 100%;
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: transform;
+      }
+
+      .swipe-track.dragging {
+        transition: none;
+      }
+
+      .day-pane {
+        width: 25%;
+        height: 100%;
+        padding: 12px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow-y: auto;
+      }
+
+      .slot-card {
+        flex: 1;
+        min-height: 106px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+
+      .slot-card.empty {
+        border: 1.5px dashed var(--border);
+        background: rgba(29, 34, 42, 0.45);
+        justify-content: center;
+      }
+
+      .slot-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .slot-muscle {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: var(--accent);
+      }
+
+      .slot-name {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--text-main);
+        margin-top: 3px;
+      }
+
+      .slot-equip {
+        font-size: 12px;
+        color: var(--text-sub);
+      }
+
+      .remove-btn {
+        min-width: 44px;
+        min-height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-elevated);
+        color: var(--text-sub);
+        font-size: 15px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .remove-btn:active {
+        background: var(--warm-soft);
+        color: var(--warm);
+      }
+
+      .replace-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .replace-chip {
+        min-height: 44px;
+        padding: 6px 11px;
+        border-radius: 9px;
+        border: 1px solid var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--text-main);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      /* ================================================================= */
+      /* 3. EXERCISES CATALOG (~90 EXERCISES, SEARCH & FILTER)             */
+      /* ================================================================= */
+      .catalog-controls {
+        padding: 10px 16px 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--bg-device);
+        border-bottom: 1px solid var(--border-soft);
+      }
+
+      .search-input {
+        width: 100%;
+        height: 44px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-main);
+        padding: 0 14px;
+        font-size: 14px;
+        outline: none;
+      }
+
+      .search-input::placeholder {
+        color: var(--text-dim);
+      }
+
+      .filter-row {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+      }
+
+      .filter-row::-webkit-scrollbar {
+        height: 0;
+      }
+
+      .filter-chip {
+        min-height: 38px;
+        padding: 0 12px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-sub);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .filter-chip.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .catalog-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .catalog-item {
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        padding: 12px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .catalog-name {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-main);
+      }
+
+      .catalog-meta {
+        font-size: 12px;
+        color: var(--text-sub);
+        margin-top: 2px;
+      }
+
+      /* ================================================================= */
+      /* 4. PROGRESS (MINIMAL e1RM & BIOFEEDBACK)                          */
+      /* ================================================================= */
+      .metric-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .metric-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+
+      .metric-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text-main);
+      }
+
+      .metric-delta {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--accent);
+      }
+
+      .chart-bars {
+        height: 120px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        align-items: end;
+        padding-top: 14px;
+      }
+
+      .bar-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        justify-content: flex-end;
+      }
+
+      .bar-val {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--text-sub);
+      }
+
+      .bar-fill {
+        width: 100%;
+        border-radius: 6px 6px 3px 3px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+      }
+
+      .bar-col.current .bar-fill {
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+
+      .bar-col.current .bar-val {
+        color: var(--text-main);
+        font-weight: 700;
+      }
+
+      .bar-wk {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-dim);
+      }
+
+      .bio-trend-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+      }
+
+      .bio-stat {
+        background: var(--bg-device);
+        border: 1px solid var(--border-soft);
+        border-radius: 10px;
+        padding: 11px 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+
+      .bio-stat-label {
+        font-size: 12px;
+        color: var(--text-sub);
+      }
+
+      .bio-stat-val {
+        font-family: var(--font-mono);
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text-main);
+      }
+
+      /* ================================================================= */
+      /* BOTTOM TAB BAR (Today, Mesocycles, Exercises, Progress)           */
+      /* ================================================================= */
+      .bottom-nav {
+        height: 64px;
+        background: var(--bg-surface);
+        border-top: 1px solid var(--border);
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 4px 6px;
+        flex-shrink: 0;
+      }
+
+      .nav-btn {
+        min-height: 48px;
+        background: transparent;
+        border: none;
+        border-radius: 10px;
+        color: var(--text-dim);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .nav-btn.active {
+        color: var(--accent);
+      }
+
+      .nav-icon {
+        font-size: 16px;
+        line-height: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="pixel-device">
+      <div class="status-bar">
+        <span>17:42</span>
+        <span>5G • 94%</span>
+      </div>
+
+      <!-- =============================================================== -->
+      <!-- TAB 1A: TODAY (PRE-WORKOUT PREVIEW)                             -->
+      <!-- =============================================================== -->
+      <section class="screen active" id="screen-today">
+        <header class="top-header">
+          <h1 class="header-title">DAY 4 of 7 — Push Hypertrophy</h1>
+        </header>
+
+        <div class="screen-body">
+          <div class="today-list">
+            <div class="today-slot">
+              <span class="today-muscle">Chest</span>
+              <span class="today-exercise">Barbell Bench Press</span>
+            </div>
+            <div class="today-slot">
+              <span class="today-muscle">Chest</span>
+              <span class="today-exercise">Incline Dumbbell Press</span>
+            </div>
+            <div class="today-slot">
+              <span class="today-muscle">Side Delts</span>
+              <span class="today-exercise">Cable Lateral Raise</span>
+            </div>
+            <div class="today-slot">
+              <span class="today-muscle">Triceps</span>
+              <span class="today-exercise"
+                >Overhead Cable Triceps Extension</span
+              >
+            </div>
+          </div>
+        </div>
+
+        <div class="bottom-cta-wrap">
+          <button class="btn-primary" onclick="openLogger()">
+            Start Workout
+          </button>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- TAB 1B: ACTIVE WORKOUT LOGGER                                   -->
+      <!-- =============================================================== -->
+      <section class="screen" id="screen-logger">
+        <header class="top-header">
+          <button
+            class="icon-btn"
+            onclick="showTab('today')"
+            aria-label="Back to Today"
+          >
+            ‹
+          </button>
+          <div style="flex: 1; min-width: 0">
+            <h1
+              class="header-title"
+              id="loggerExName"
+              style="
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              "
+            >
+              Barbell Bench Press
+            </h1>
+            <div class="header-sub" id="loggerMeta">Chest, Barbell</div>
+          </div>
+          <div style="display: flex; gap: 6px">
+            <button
+              class="icon-btn"
+              onclick="cycleLoggerExercise(-1)"
+              aria-label="Previous Exercise"
+            >
+              ↑
+            </button>
+            <button
+              class="icon-btn"
+              onclick="cycleLoggerExercise(1)"
+              aria-label="Next Exercise"
+            >
+              ↓
+            </button>
+          </div>
+        </header>
+
+        <div class="screen-body">
+          <!-- Re-openable Pre & Post Biofeedback Pop-up Buttons -->
+          <div class="bio-trigger-bar">
+            <button class="bio-btn" onclick="openModal('preModal')">
+              <div>
+                <span class="bio-btn-label">Pre Biofeedback</span>
+                <span class="bio-btn-val" id="preSummaryVal">Soreness 2/4</span>
+              </div>
+              <span style="color: var(--text-sub)">✎</span>
+            </button>
+
+            <button class="bio-btn" onclick="openModal('postModal')">
+              <div>
+                <span class="bio-btn-label">Post Biofeedback</span>
+                <span class="bio-btn-val" id="postSummaryVal">0 • 2 • 2</span>
+              </div>
+              <span style="color: var(--text-sub)">✎</span>
+            </button>
+          </div>
+
+          <div class="set-list" id="loggerSetList"></div>
+
+          <button class="add-set-btn" onclick="addLoggerSet()">
+            + Add Set
+          </button>
+        </div>
+
+        <!-- Pre-Exercise Biofeedback Pop-up -->
+        <div
+          class="modal-overlay"
+          id="preModal"
+          onclick="backdropClose(event, 'preModal')"
+        >
+          <div class="popup-sheet">
+            <div class="popup-head">
+              <div class="popup-title">Pre-Exercise Biofeedback</div>
+              <button class="icon-btn" onclick="closeModal('preModal')">
+                ✕
+              </button>
+            </div>
+
+            <div class="scale-block">
+              <span class="scale-title">Soreness (1–4)</span>
+              <div class="scale-grid cols-4" id="sorenessScale">
+                <button class="scale-btn" onclick="setBio('soreness', 1)">
+                  <span class="num">1</span><span class="word">None</span>
+                </button>
+                <button
+                  class="scale-btn active"
+                  onclick="setBio('soreness', 2)"
+                >
+                  <span class="num">2</span><span class="word">Low</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('soreness', 3)">
+                  <span class="num">3</span><span class="word">Mod</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('soreness', 4)">
+                  <span class="num">4</span><span class="word">High</span>
+                </button>
+              </div>
+            </div>
+
+            <button class="btn-primary" onclick="closeModal('preModal')">
+              Done
+            </button>
+          </div>
+        </div>
+
+        <!-- Post-Exercise Biofeedback Pop-up -->
+        <div
+          class="modal-overlay"
+          id="postModal"
+          onclick="backdropClose(event, 'postModal')"
+        >
+          <div class="popup-sheet">
+            <div class="popup-head">
+              <div class="popup-title">Post-Exercise Biofeedback</div>
+              <button class="icon-btn" onclick="closeModal('postModal')">
+                ✕
+              </button>
+            </div>
+
+            <div class="scale-block">
+              <span class="scale-title">Joint Pain (0–2)</span>
+              <div class="scale-grid cols-3" id="painScale">
+                <button class="scale-btn active" onclick="setBio('pain', 0)">
+                  <span class="num">0</span><span class="word">None</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('pain', 1)">
+                  <span class="num">1</span><span class="word">Mild</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('pain', 2)">
+                  <span class="num">2</span><span class="word">High</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="scale-block">
+              <span class="scale-title">Pump (1–3)</span>
+              <div class="scale-grid cols-3" id="pumpScale">
+                <button class="scale-btn" onclick="setBio('pump', 1)">
+                  <span class="num">1</span><span class="word">Low</span>
+                </button>
+                <button class="scale-btn active" onclick="setBio('pump', 2)">
+                  <span class="num">2</span><span class="word">Mod</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('pump', 3)">
+                  <span class="num">3</span><span class="word">Full</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="scale-block">
+              <span class="scale-title">Workload (1–4)</span>
+              <div class="scale-grid cols-4" id="workloadScale">
+                <button class="scale-btn" onclick="setBio('workload', 1)">
+                  <span class="num">1</span><span class="word">Easy</span>
+                </button>
+                <button
+                  class="scale-btn active"
+                  onclick="setBio('workload', 2)"
+                >
+                  <span class="num">2</span><span class="word">Good</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('workload', 3)">
+                  <span class="num">3</span><span class="word">Hard</span>
+                </button>
+                <button class="scale-btn" onclick="setBio('workload', 4)">
+                  <span class="num">4</span><span class="word">Max</span>
+                </button>
+              </div>
+            </div>
+
+            <button class="btn-primary" onclick="closeModal('postModal')">
+              Done
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- TAB 2: MESOCYCLES (STEP 3: 4-DAY SWIPEABLE EXERCISE SLOTS)      -->
+      <!-- =============================================================== -->
+      <section class="screen" id="screen-mesocycles">
+        <header class="top-header">
+          <div>
+            <h1 class="header-title" id="builderDayHeading">
+              Day 1 — Push Hypertrophy
+            </h1>
+            <div class="header-sub">Step 3 • Swipe left/right between days</div>
+          </div>
+        </header>
+
+        <!-- Numbered Day Indicator (1 to 4 matching 4-day plan) + Secondary Arrows -->
+        <div class="day-nav-bar">
+          <button
+            class="icon-btn"
+            onclick="goToBuilderDay(currentBuilderDay - 1)"
+            aria-label="Previous Day"
+          >
+            ‹
+          </button>
+          <div class="day-pills" id="builderDayNumbers"></div>
+          <button
+            class="icon-btn"
+            onclick="goToBuilderDay(currentBuilderDay + 1)"
+            aria-label="Next Day"
+          >
+            ›
+          </button>
+        </div>
+
+        <!-- Real Touch/Pointer Drag Carousel -->
+        <div class="swipe-viewport" id="swipeViewport">
+          <div class="swipe-track" id="swipeTrack"></div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- TAB 3: EXERCISES (90-EXERCISE SEARCHABLE/FILTERABLE CATALOG)    -->
+      <!-- =============================================================== -->
+      <section class="screen" id="screen-exercises">
+        <header class="top-header">
+          <h1 class="header-title">Exercises</h1>
+          <span class="header-sub" id="catalogCountLabel">90</span>
+        </header>
+
+        <div class="catalog-controls">
+          <input
+            type="search"
+            class="search-input"
+            id="catalogSearch"
+            placeholder="Search 90 exercises..."
+            oninput="renderCatalog()"
+          />
+          <div class="filter-row" id="catalogMuscleFilters"></div>
+        </div>
+
+        <div class="screen-body" style="padding-top: 10px">
+          <div class="catalog-list" id="catalogList"></div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- TAB 4: PROGRESS (MINIMAL e1RM & BIOFEEDBACK TRENDS)             -->
+      <!-- =============================================================== -->
+      <section class="screen" id="screen-progress">
+        <header class="top-header">
+          <h1 class="header-title">Progress</h1>
+        </header>
+
+        <div class="screen-body">
+          <div
+            class="filter-row"
+            id="progressLiftPills"
+            style="flex-shrink: 0"
+          ></div>
+
+          <!-- e1RM Progression -->
+          <div class="metric-card">
+            <div class="metric-head">
+              <div>
+                <div class="metric-title" id="progLiftTitle">
+                  Barbell Bench Press
+                </div>
+                <div class="header-sub" id="progLiftMeta">
+                  Chest, Barbell • e1RM
+                </div>
+              </div>
+              <span class="metric-delta" id="progLiftDelta">+13 lbs</span>
+            </div>
+            <div class="chart-bars" id="e1rmChartBars"></div>
+          </div>
+
+          <!-- Biofeedback Trends -->
+          <div class="metric-card">
+            <div class="metric-title">Biofeedback Averages</div>
+            <div class="bio-trend-grid" id="bioTrendGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4-Tab Bottom Navigation: Today, Mesocycles, Exercises, Progress -->
+      <nav class="bottom-nav">
+        <button
+          class="nav-btn active"
+          data-tab="today"
+          onclick="showTab('today')"
+        >
+          <span class="nav-icon">◉</span>
+          <span>Today</span>
+        </button>
+        <button
+          class="nav-btn"
+          data-tab="mesocycles"
+          onclick="showTab('mesocycles')"
+        >
+          <span class="nav-icon">▤</span>
+          <span>Mesocycles</span>
+        </button>
+        <button
+          class="nav-btn"
+          data-tab="exercises"
+          onclick="showTab('exercises')"
+        >
+          <span class="nav-icon">☰</span>
+          <span>Exercises</span>
+        </button>
+        <button
+          class="nav-btn"
+          data-tab="progress"
+          onclick="showTab('progress')"
+        >
+          <span class="nav-icon">↗</span>
+          <span>Progress</span>
+        </button>
+      </nav>
+    </div>
+
+    <script>
+      // ===================================================================
+      // DATA: 4-DAY MESOCYCLE (BUILDER STEP 3)
+      // ===================================================================
+      const mesocycleDays = [
+        {
+          title: 'Day 1 — Push Hypertrophy',
+          slots: [
+            {
+              muscle: 'Chest',
+              name: 'Barbell Bench Press',
+              equipment: 'Barbell',
+              alts: [
+                { name: 'Barbell Bench Press', equipment: 'Barbell' },
+                { name: 'Flat Dumbbell Press', equipment: 'Dumbbell' },
+                { name: 'Converging Chest Press', equipment: 'Machine' },
+              ],
+            },
+            {
+              muscle: 'Chest',
+              name: 'Incline Dumbbell Press',
+              equipment: 'Dumbbell',
+              alts: [
+                { name: 'Incline Dumbbell Press', equipment: 'Dumbbell' },
+                { name: 'Incline Barbell Press', equipment: 'Barbell' },
+                { name: 'Low-to-High Cable Flye', equipment: 'Cable' },
+              ],
+            },
+            {
+              muscle: 'Side Delts',
+              name: 'Cable Lateral Raise',
+              equipment: 'Cable',
+              alts: [
+                { name: 'Cable Lateral Raise', equipment: 'Cable' },
+                { name: 'Dumbbell Lateral Raise', equipment: 'Dumbbell' },
+                { name: 'Machine Lateral Raise', equipment: 'Machine' },
+              ],
+            },
+            {
+              muscle: 'Triceps',
+              name: 'Overhead Cable Triceps Extension',
+              equipment: 'Cable',
+              alts: [
+                {
+                  name: 'Overhead Cable Triceps Extension',
+                  equipment: 'Cable',
+                },
+                { name: 'EZ-Bar Skullcrusher', equipment: 'Barbell' },
+                { name: 'Cable Rope Pushdown', equipment: 'Cable' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'Day 2 — Pull Hypertrophy',
+          slots: [
+            {
+              muscle: 'Back',
+              name: 'Chest-Supported T-Bar Row',
+              equipment: 'Machine',
+              alts: [
+                { name: 'Chest-Supported T-Bar Row', equipment: 'Machine' },
+                { name: 'Pendlay Barbell Row', equipment: 'Barbell' },
+                { name: 'Single-Arm Dumbbell Row', equipment: 'Dumbbell' },
+              ],
+            },
+            {
+              muscle: 'Back',
+              name: 'Neutral-Grip Lat Pulldown',
+              equipment: 'Cable',
+              alts: [
+                { name: 'Neutral-Grip Lat Pulldown', equipment: 'Cable' },
+                { name: 'Weighted Pull-Up', equipment: 'Bodyweight' },
+                { name: 'Underhand Pulldown', equipment: 'Cable' },
+              ],
+            },
+            {
+              muscle: 'Rear Delts',
+              name: 'Reverse Pec Deck Flye',
+              equipment: 'Machine',
+              alts: [
+                { name: 'Reverse Pec Deck Flye', equipment: 'Machine' },
+                { name: 'Rope Cable Face Pull', equipment: 'Cable' },
+                { name: 'Rear Delt Dumbbell Flye', equipment: 'Dumbbell' },
+              ],
+            },
+            {
+              muscle: 'Biceps',
+              name: 'Incline Dumbbell Curl',
+              equipment: 'Dumbbell',
+              alts: [
+                { name: 'Incline Dumbbell Curl', equipment: 'Dumbbell' },
+                { name: 'Bayesian Cable Curl', equipment: 'Cable' },
+                { name: 'EZ-Bar Preacher Curl', equipment: 'Barbell' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'Day 3 — Lower Hypertrophy A',
+          slots: [
+            {
+              muscle: 'Quads',
+              name: 'High-Bar Back Squat',
+              equipment: 'Barbell',
+              alts: [
+                { name: 'High-Bar Back Squat', equipment: 'Barbell' },
+                { name: 'Hack Squat', equipment: 'Machine' },
+                { name: '45-Degree Leg Press', equipment: 'Machine' },
+              ],
+            },
+            {
+              muscle: 'Hamstrings',
+              name: 'Seated Leg Curl',
+              equipment: 'Machine',
+              alts: [
+                { name: 'Seated Leg Curl', equipment: 'Machine' },
+                { name: 'Lying Leg Curl', equipment: 'Machine' },
+                { name: 'Romanian Deadlift', equipment: 'Barbell' },
+              ],
+            },
+            {
+              muscle: 'Quads',
+              name: 'Leg Extension',
+              equipment: 'Machine',
+              alts: [
+                { name: 'Leg Extension', equipment: 'Machine' },
+                { name: 'Bulgarian Split Squat', equipment: 'Dumbbell' },
+              ],
+            },
+            {
+              muscle: 'Calves',
+              name: 'Standing Calf Raise',
+              equipment: 'Machine',
+              alts: [
+                { name: 'Standing Calf Raise', equipment: 'Machine' },
+                { name: 'Seated Calf Raise', equipment: 'Machine' },
+                { name: 'Leg Press Calf Press', equipment: 'Machine' },
+              ],
+            },
+          ],
+        },
+        {
+          title: 'Day 4 — Upper / Arms Focus',
+          slots: [
+            {
+              muscle: 'Chest',
+              name: 'Seated Cable Chest Flye',
+              equipment: 'Cable',
+              alts: [
+                { name: 'Seated Cable Chest Flye', equipment: 'Cable' },
+                { name: 'Pec Deck Flye', equipment: 'Machine' },
+                { name: 'Weighted Chest Dip', equipment: 'Bodyweight' },
+              ],
+            },
+            {
+              muscle: 'Back',
+              name: 'Seated Cable Row',
+              equipment: 'Cable',
+              alts: [
+                { name: 'Seated Cable Row', equipment: 'Cable' },
+                { name: 'Hammer Strength High Row', equipment: 'Machine' },
+              ],
+            },
+            {
+              muscle: 'Side Delts',
+              name: 'Dumbbell Lateral Raise',
+              equipment: 'Dumbbell',
+              alts: [
+                { name: 'Dumbbell Lateral Raise', equipment: 'Dumbbell' },
+                { name: 'Cable Y-Raise', equipment: 'Cable' },
+              ],
+            },
+            {
+              muscle: 'Biceps',
+              name: 'EZ-Bar Preacher Curl',
+              equipment: 'Barbell',
+              alts: [
+                { name: 'EZ-Bar Preacher Curl', equipment: 'Barbell' },
+                { name: 'Hammer Dumbbell Curl', equipment: 'Dumbbell' },
+              ],
+            },
+          ],
+        },
+      ];
+
+      // ===================================================================
+      // DATA: ACTIVE WORKOUT LOGGER
+      // ===================================================================
+      const loggerExercises = [
+        {
+          name: 'Barbell Bench Press',
+          muscle: 'Chest',
+          equipment: 'Barbell',
+          step: 5,
+          bio: { soreness: 2, pain: 0, pump: 2, workload: 2 },
+          sets: [
+            { weight: 205, reps: 9, done: true },
+            { weight: 205, reps: 8, done: true },
+            { weight: 205, reps: 8, done: false },
+            { weight: 205, reps: 7, done: false },
+          ],
+        },
+        {
+          name: 'Incline Dumbbell Press',
+          muscle: 'Chest',
+          equipment: 'Dumbbell',
+          step: 5,
+          bio: { soreness: 2, pain: 0, pump: 3, workload: 3 },
+          sets: [
+            { weight: 80, reps: 10, done: true },
+            { weight: 80, reps: 10, done: false },
+            { weight: 80, reps: 9, done: false },
+          ],
+        },
+        {
+          name: 'Cable Lateral Raise',
+          muscle: 'Side Delts',
+          equipment: 'Cable',
+          step: 2.5,
+          bio: { soreness: 1, pain: 0, pump: 3, workload: 2 },
+          sets: [
+            { weight: 25, reps: 15, done: false },
+            { weight: 25, reps: 14, done: false },
+            { weight: 25, reps: 13, done: false },
+          ],
+        },
+        {
+          name: 'Overhead Cable Triceps Extension',
+          muscle: 'Triceps',
+          equipment: 'Cable',
+          step: 2.5,
+          bio: { soreness: 1, pain: 0, pump: 2, workload: 2 },
+          sets: [
+            { weight: 55, reps: 13, done: false },
+            { weight: 55, reps: 12, done: false },
+            { weight: 55, reps: 11, done: false },
+          ],
+        },
+      ];
+
+      // ===================================================================
+      // DATA: 90 REALISTIC EXERCISES FOR CATALOG
+      // ===================================================================
+      const exerciseCatalog = [
+        // Chest (10)
+        ['Barbell Bench Press', 'Chest', 'Barbell'],
+        ['Incline Barbell Bench Press', 'Chest', 'Barbell'],
+        ['Flat Dumbbell Bench Press', 'Chest', 'Dumbbell'],
+        ['Incline Dumbbell Press', 'Chest', 'Dumbbell'],
+        ['Converging Chest Press', 'Chest', 'Machine'],
+        ['Seated Cable Chest Flye', 'Chest', 'Cable'],
+        ['Low-to-High Cable Flye', 'Chest', 'Cable'],
+        ['Pec Deck Machine Flye', 'Chest', 'Machine'],
+        ['Weighted Chest Dip', 'Chest', 'Bodyweight'],
+        ['Push-Up', 'Chest', 'Bodyweight'],
+        // Back (12)
+        ['Chest-Supported T-Bar Row', 'Back', 'Machine'],
+        ['Pendlay Barbell Row', 'Back', 'Barbell'],
+        ['Bent-Over Barbell Row', 'Back', 'Barbell'],
+        ['Single-Arm Dumbbell Row', 'Back', 'Dumbbell'],
+        ['Chest-Supported Dumbbell Row', 'Back', 'Dumbbell'],
+        ['Neutral-Grip Lat Pulldown', 'Back', 'Cable'],
+        ['Wide-Grip Lat Pulldown', 'Back', 'Cable'],
+        ['Underhand Lat Pulldown', 'Back', 'Cable'],
+        ['Seated Cable Row', 'Back', 'Cable'],
+        ['Weighted Pull-Up', 'Back', 'Bodyweight'],
+        ['Chin-Up', 'Back', 'Bodyweight'],
+        ['Straight-Arm Cable Pulldown', 'Back', 'Cable'],
+        // Quads (10)
+        ['High-Bar Back Squat', 'Quads', 'Barbell'],
+        ['Front Barbell Squat', 'Quads', 'Barbell'],
+        ['Hack Squat', 'Quads', 'Machine'],
+        ['Pendulum Squat', 'Quads', 'Machine'],
+        ['45-Degree Leg Press', 'Quads', 'Machine'],
+        ['Leg Extension', 'Quads', 'Machine'],
+        ['Bulgarian Split Squat', 'Quads', 'Dumbbell'],
+        ['Dumbbell Walking Lunge', 'Quads', 'Dumbbell'],
+        ['Goblet Squat', 'Quads', 'Dumbbell'],
+        ['Sissy Squat', 'Quads', 'Bodyweight'],
+        // Hamstrings (8)
+        ['Romanian Deadlift', 'Hamstrings', 'Barbell'],
+        ['Stiff-Legged Barbell Deadlift', 'Hamstrings', 'Barbell'],
+        ['Dumbbell Romanian Deadlift', 'Hamstrings', 'Dumbbell'],
+        ['Seated Leg Curl', 'Hamstrings', 'Machine'],
+        ['Lying Leg Curl', 'Hamstrings', 'Machine'],
+        ['Standing Single-Leg Curl', 'Hamstrings', 'Machine'],
+        ['Glute-Ham Raise', 'Hamstrings', 'Bodyweight'],
+        ['Nordic Hamstring Curl', 'Hamstrings', 'Bodyweight'],
+        // Glutes (7)
+        ['Barbell Hip Thrust', 'Glutes', 'Barbell'],
+        ['Machine Hip Thrust', 'Glutes', 'Machine'],
+        ['Cable Pull-Through', 'Glutes', 'Cable'],
+        ['Standing Cable Kickback', 'Glutes', 'Cable'],
+        ['Seated Hip Abduction', 'Glutes', 'Machine'],
+        ['Reverse Deficit Lunge', 'Glutes', 'Dumbbell'],
+        ['45-Degree Back Extension', 'Glutes', 'Bodyweight'],
+        // Side Delts (7)
+        ['Cable Lateral Raise', 'Side Delts', 'Cable'],
+        ['Bayesian Cable Lateral Raise', 'Side Delts', 'Cable'],
+        ['Dumbbell Lateral Raise', 'Side Delts', 'Dumbbell'],
+        ['Seated Dumbbell Lateral Raise', 'Side Delts', 'Dumbbell'],
+        ['Machine Lateral Raise', 'Side Delts', 'Machine'],
+        ['Wide-Grip Barbell Upright Row', 'Side Delts', 'Barbell'],
+        ['Cable Y-Raise', 'Side Delts', 'Cable'],
+        // Front Delts (6)
+        ['Seated Barbell Overhead Press', 'Front Delts', 'Barbell'],
+        ['Standing Military Press', 'Front Delts', 'Barbell'],
+        ['Seated Dumbbell Shoulder Press', 'Front Delts', 'Dumbbell'],
+        ['Arnold Dumbbell Press', 'Front Delts', 'Dumbbell'],
+        ['Machine Shoulder Press', 'Front Delts', 'Machine'],
+        ['Cable Front Raise', 'Front Delts', 'Cable'],
+        // Rear Delts (6)
+        ['Reverse Pec Deck Flye', 'Rear Delts', 'Machine'],
+        ['Rope Cable Face Pull', 'Rear Delts', 'Cable'],
+        ['Chest-Supported Rear Delt Flye', 'Rear Delts', 'Dumbbell'],
+        ['Cross-Body Cable Rear Delt Pull', 'Rear Delts', 'Cable'],
+        ['Bent-Over Dumbbell Rear Raise', 'Rear Delts', 'Dumbbell'],
+        ['Rear Delt Machine Row', 'Rear Delts', 'Machine'],
+        // Biceps (8)
+        ['Incline Dumbbell Curl', 'Biceps', 'Dumbbell'],
+        ['Bayesian Cable Curl', 'Biceps', 'Cable'],
+        ['EZ-Bar Preacher Curl', 'Biceps', 'Barbell'],
+        ['Standing Barbell Curl', 'Biceps', 'Barbell'],
+        ['Hammer Dumbbell Curl', 'Biceps', 'Dumbbell'],
+        ['Machine Preacher Curl', 'Biceps', 'Machine'],
+        ['Spider Dumbbell Curl', 'Biceps', 'Dumbbell'],
+        ['Single-Arm High Cable Curl', 'Biceps', 'Cable'],
+        // Triceps (8)
+        ['Overhead Cable Triceps Extension', 'Triceps', 'Cable'],
+        ['Cable Rope Pushdown', 'Triceps', 'Cable'],
+        ['Straight-Bar Triceps Pushdown', 'Triceps', 'Cable'],
+        ['EZ-Bar Skullcrusher', 'Triceps', 'Barbell'],
+        ['Close-Grip Barbell Bench Press', 'Triceps', 'Barbell'],
+        ['Seated Overhead Dumbbell Extension', 'Triceps', 'Dumbbell'],
+        ['Seated Dip Machine', 'Triceps', 'Machine'],
+        ['Bench Triceps Dip', 'Triceps', 'Bodyweight'],
+        // Calves (4)
+        ['Standing Calf Raise', 'Calves', 'Machine'],
+        ['Seated Calf Raise', 'Calves', 'Machine'],
+        ['Leg Press Calf Press', 'Calves', 'Machine'],
+        ['Single-Leg Dumbbell Calf Raise', 'Calves', 'Dumbbell'],
+        // Abs (4)
+        ['Kneeling Cable Crunch', 'Abs', 'Cable'],
+        ['Hanging Leg Raise', 'Abs', 'Bodyweight'],
+        ['Machine Ab Crunch', 'Abs', 'Machine'],
+        ['Ab Wheel Rollout', 'Abs', 'Bodyweight'],
+      ];
+
+      // ===================================================================
+      // DATA: PROGRESS
+      // ===================================================================
+      const progressLifts = [
+        {
+          name: 'Barbell Bench Press',
+          meta: 'Chest, Barbell',
+          delta: '+13 lbs',
+          e1rm: [252, 257, 261, 265],
+          bio: { soreness: '2.0', pain: '0.0', pump: '2.5', workload: '2.4' },
+        },
+        {
+          name: 'Chest-Supported T-Bar Row',
+          meta: 'Back, Machine',
+          delta: '+15 lbs',
+          e1rm: [210, 215, 220, 225],
+          bio: { soreness: '1.8', pain: '0.0', pump: '2.7', workload: '2.3' },
+        },
+        {
+          name: 'High-Bar Back Squat',
+          meta: 'Quads, Barbell',
+          delta: '+18 lbs',
+          e1rm: [302, 308, 315, 320],
+          bio: { soreness: '2.5', pain: '0.2', pump: '2.6', workload: '2.8' },
+        },
+        {
+          name: 'Incline Dumbbell Press',
+          meta: 'Chest, Dumbbell',
+          delta: '+8 lbs',
+          e1rm: [104, 107, 109, 112],
+          bio: { soreness: '2.1', pain: '0.0', pump: '2.8', workload: '2.5' },
+        },
+      ];
+
+      let currentLoggerIdx = 0;
+      let currentBuilderDay = 0;
+      let currentCatalogMuscle = 'All';
+      let currentProgressIdx = 0;
+
+      // ===================================================================
+      // NAVIGATION
+      // ===================================================================
+      function showTab(tabKey) {
+        document
+          .querySelectorAll('.screen')
+          .forEach((s) => s.classList.remove('active'));
+        document.getElementById('screen-' + tabKey).classList.add('active');
+
+        document.querySelectorAll('.nav-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === tabKey);
+        });
+      }
+
+      function openLogger() {
+        document
+          .querySelectorAll('.screen')
+          .forEach((s) => s.classList.remove('active'));
+        document.getElementById('screen-logger').classList.add('active');
+        document.querySelectorAll('.nav-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === 'today');
+        });
+      }
+
+      // ===================================================================
+      // ACTIVE WORKOUT LOGGER
+      // ===================================================================
+      function renderLogger() {
+        const ex = loggerExercises[currentLoggerIdx];
+        document.getElementById('loggerExName').textContent = ex.name;
+        document.getElementById('loggerMeta').textContent =
+          `${ex.muscle}, ${ex.equipment}`;
+        document.getElementById('preSummaryVal').textContent =
+          `Soreness ${ex.bio.soreness}/4`;
+        document.getElementById('postSummaryVal').textContent =
+          `${ex.bio.pain} • ${ex.bio.pump} • ${ex.bio.workload}`;
+
+        const list = document.getElementById('loggerSetList');
+        list.innerHTML = '';
+
+        ex.sets.forEach((s, idx) => {
+          const row = document.createElement('div');
+          row.className = 'set-card' + (s.done ? ' done' : '');
+          row.innerHTML = `
+            <div class="set-idx">${idx + 1}</div>
+            <div class="stepper-input">
+              <button class="step-tap" onclick="adjustSet(${idx}, 'weight', -${ex.step})">−</button>
+              <input class="num-input" type="number" value="${s.weight}" onchange="updateSetInput(${idx}, 'weight', this.value)" aria-label="Weight lbs" />
+              <button class="step-tap" onclick="adjustSet(${idx}, 'weight', ${ex.step})">+</button>
+            </div>
+            <div class="stepper-input">
+              <button class="step-tap" onclick="adjustSet(${idx}, 'reps', -1)">−</button>
+              <input class="num-input" type="number" value="${s.reps}" onchange="updateSetInput(${idx}, 'reps', this.value)" aria-label="Reps" />
+              <button class="step-tap" onclick="adjustSet(${idx}, 'reps', 1)">+</button>
+            </div>
+            <button class="check-btn" onclick="toggleSetDone(${idx})" aria-label="Complete Set">✓</button>
+          `;
+          list.appendChild(row);
+        });
+
+        syncModalButtons();
+      }
+
+      function adjustSet(setIdx, field, delta) {
+        const s = loggerExercises[currentLoggerIdx].sets[setIdx];
+        s[field] = Math.max(0, Number(s[field]) + delta);
+        renderLogger();
+      }
+
+      function updateSetInput(setIdx, field, val) {
+        loggerExercises[currentLoggerIdx].sets[setIdx][field] = Math.max(
+          0,
+          Number(val) || 0
+        );
+        renderLogger();
+      }
+
+      function toggleSetDone(setIdx) {
+        const s = loggerExercises[currentLoggerIdx].sets[setIdx];
+        s.done = !s.done;
+        renderLogger();
+      }
+
+      function addLoggerSet() {
+        const ex = loggerExercises[currentLoggerIdx];
+        const last = ex.sets[ex.sets.length - 1] || { weight: 100, reps: 10 };
+        ex.sets.push({ weight: last.weight, reps: last.reps, done: false });
+        renderLogger();
+      }
+
+      function cycleLoggerExercise(dir) {
+        currentLoggerIdx =
+          (currentLoggerIdx + dir + loggerExercises.length) %
+          loggerExercises.length;
+        renderLogger();
+      }
+
+      function openModal(id) {
+        syncModalButtons();
+        document.getElementById(id).classList.add('open');
+      }
+
+      function closeModal(id) {
+        document.getElementById(id).classList.remove('open');
+      }
+
+      function backdropClose(e, id) {
+        if (e.target.id === id) closeModal(id);
+      }
+
+      function setBio(key, val) {
+        loggerExercises[currentLoggerIdx].bio[key] = val;
+        renderLogger();
+      }
+
+      function syncModalButtons() {
+        const bio = loggerExercises[currentLoggerIdx].bio;
+        document
+          .querySelectorAll('#sorenessScale .scale-btn')
+          .forEach((b, i) => {
+            b.classList.toggle('active', i + 1 === bio.soreness);
+          });
+        document.querySelectorAll('#painScale .scale-btn').forEach((b, i) => {
+          b.classList.toggle('active', i === bio.pain);
+        });
+        document.querySelectorAll('#pumpScale .scale-btn').forEach((b, i) => {
+          b.classList.toggle('active', i + 1 === bio.pump);
+        });
+        document
+          .querySelectorAll('#workloadScale .scale-btn')
+          .forEach((b, i) => {
+            b.classList.toggle('active', i + 1 === bio.workload);
+          });
+      }
+
+      // ===================================================================
+      // MESOCYCLE BUILDER STEP 3 (SWIPEABLE 4-DAY CAROUSEL + REMOVABLE)
+      // ===================================================================
+      function renderBuilder() {
+        document.getElementById('builderDayHeading').textContent =
+          mesocycleDays[currentBuilderDay].title;
+
+        // Numbered 1..4 day buttons
+        const numBar = document.getElementById('builderDayNumbers');
+        numBar.innerHTML = mesocycleDays
+          .map(
+            (_, idx) => `
+            <button class="day-num-btn ${idx === currentBuilderDay ? 'active' : ''}" onclick="goToBuilderDay(${idx})">
+              ${idx + 1}
+            </button>
+          `
+          )
+          .join('');
+
+        // Render all 4 day panes inside swipeTrack
+        const track = document.getElementById('swipeTrack');
+        track.innerHTML = mesocycleDays
+          .map((day, dIdx) => {
+            const cardsHtml = day.slots
+              .map((slot, sIdx) => {
+                if (slot.name) {
+                  return `
+                    <div class="slot-card">
+                      <div class="slot-top">
+                        <div>
+                          <div class="slot-muscle">${slot.muscle}</div>
+                          <div class="slot-name">${slot.name}</div>
+                        </div>
+                        <button class="remove-btn" onclick="removeBuilderSlot(${dIdx}, ${sIdx})" aria-label="Remove Exercise">✕</button>
+                      </div>
+                      <div class="slot-equip">${slot.muscle}, ${slot.equipment}</div>
+                    </div>
+                  `;
+                } else {
+                  const altsHtml = slot.alts
+                    .map(
+                      (alt, aIdx) => `
+                      <button class="replace-chip" onclick="replaceBuilderSlot(${dIdx}, ${sIdx}, ${aIdx})">
+                        + ${alt.name} (${alt.equipment})
+                      </button>
+                    `
+                    )
+                    .join('');
+                  return `
+                    <div class="slot-card empty">
+                      <div class="slot-muscle">${slot.muscle} — Empty Slot</div>
+                      <div class="replace-chips">${altsHtml}</div>
+                    </div>
+                  `;
+                }
+              })
+              .join('');
+
+            return `<div class="day-pane">${cardsHtml}</div>`;
+          })
+          .join('');
+
+        updateTrackPosition(0);
+      }
+
+      function goToBuilderDay(idx) {
+        const count = mesocycleDays.length;
+        currentBuilderDay = ((idx % count) + count) % count;
+        document.getElementById('builderDayHeading').textContent =
+          mesocycleDays[currentBuilderDay].title;
+        document.querySelectorAll('.day-num-btn').forEach((b, i) => {
+          b.classList.toggle('active', i === currentBuilderDay);
+        });
+        updateTrackPosition(0);
+      }
+
+      function updateTrackPosition(dragOffsetPx) {
+        const track = document.getElementById('swipeTrack');
+        const viewport = document.getElementById('swipeViewport');
+        const width = viewport.clientWidth || 393;
+        const basePct = -(currentBuilderDay * 25);
+        const dragPct = (dragOffsetPx / (width * 4)) * 100;
+        track.style.transform = `translate3d(${basePct + dragPct}%, 0, 0)`;
+      }
+
+      function removeBuilderSlot(dIdx, sIdx) {
+        mesocycleDays[dIdx].slots[sIdx].name = null;
+        renderBuilder();
+      }
+
+      function replaceBuilderSlot(dIdx, sIdx, aIdx) {
+        const slot = mesocycleDays[dIdx].slots[sIdx];
+        const chosen = slot.alts[aIdx];
+        slot.name = chosen.name;
+        slot.equipment = chosen.equipment;
+        renderBuilder();
+      }
+
+      // Real Touch & Pointer Drag Swipe Handler
+      function initSwipeGesture() {
+        const viewport = document.getElementById('swipeViewport');
+        const track = document.getElementById('swipeTrack');
+
+        let startX = 0;
+        let startY = 0;
+        let deltaX = 0;
+        let isTracking = false;
+        let isHorizontal = null;
+
+        function onStart(x, y, target) {
+          if (target.closest('button')) return;
+          startX = x;
+          startY = y;
+          deltaX = 0;
+          isTracking = true;
+          isHorizontal = null;
+          track.classList.add('dragging');
+        }
+
+        function onMove(x, y, e) {
+          if (!isTracking) return;
+          const dx = x - startX;
+          const dy = y - startY;
+
+          if (isHorizontal === null) {
+            if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+              isHorizontal = Math.abs(dx) > Math.abs(dy);
+            }
+          }
+
+          if (isHorizontal) {
+            if (e && e.cancelable) e.preventDefault();
+            deltaX = dx;
+            // Rubber-band resistance at first and last day
+            if (
+              (currentBuilderDay === 0 && deltaX > 0) ||
+              (currentBuilderDay === mesocycleDays.length - 1 && deltaX < 0)
+            ) {
+              deltaX *= 0.35;
+            }
+            updateTrackPosition(deltaX);
+          }
+        }
+
+        function onEnd() {
+          if (!isTracking) return;
+          isTracking = false;
+          track.classList.remove('dragging');
+
+          const threshold = 42;
+          if (isHorizontal && Math.abs(deltaX) > threshold) {
+            if (deltaX < 0 && currentBuilderDay < mesocycleDays.length - 1) {
+              goToBuilderDay(currentBuilderDay + 1);
+              return;
+            } else if (deltaX > 0 && currentBuilderDay > 0) {
+              goToBuilderDay(currentBuilderDay - 1);
+              return;
+            }
+          }
+          updateTrackPosition(0);
+        }
+
+        // Touch Events (primary on phone browsers)
+        viewport.addEventListener(
+          'touchstart',
+          (e) => {
+            if (e.touches.length === 1) {
+              onStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+            }
+          },
+          { passive: true }
+        );
+
+        viewport.addEventListener(
+          'touchmove',
+          (e) => {
+            if (e.touches.length === 1) {
+              onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+            }
+          },
+          { passive: false }
+        );
+
+        viewport.addEventListener('touchend', onEnd);
+        viewport.addEventListener('touchcancel', onEnd);
+
+        // Mouse fallback for desktop review
+        viewport.addEventListener('mousedown', (e) => {
+          onStart(e.clientX, e.clientY, e.target);
+        });
+        window.addEventListener('mousemove', (e) => {
+          onMove(e.clientX, e.clientY, e);
+        });
+        window.addEventListener('mouseup', onEnd);
+      }
+
+      // ===================================================================
+      // EXERCISES CATALOG (90 EXERCISES)
+      // ===================================================================
+      const muscleGroups = [
+        'All',
+        'Chest',
+        'Back',
+        'Quads',
+        'Hamstrings',
+        'Glutes',
+        'Side Delts',
+        'Front Delts',
+        'Rear Delts',
+        'Biceps',
+        'Triceps',
+        'Calves',
+        'Abs',
+      ];
+
+      function renderCatalogFilters() {
+        const row = document.getElementById('catalogMuscleFilters');
+        row.innerHTML = muscleGroups
+          .map(
+            (m) => `
+            <button class="filter-chip ${m === currentCatalogMuscle ? 'active' : ''}" onclick="setCatalogMuscle('${m}')">
+              ${m}
+            </button>
+          `
+          )
+          .join('');
+      }
+
+      function setCatalogMuscle(muscle) {
+        currentCatalogMuscle = muscle;
+        renderCatalogFilters();
+        renderCatalog();
+      }
+
+      function renderCatalog() {
+        const query = (document.getElementById('catalogSearch').value || '')
+          .trim()
+          .toLowerCase();
+        const filtered = exerciseCatalog.filter(([name, muscle, equip]) => {
+          const matchMuscle =
+            currentCatalogMuscle === 'All' || muscle === currentCatalogMuscle;
+          const matchText =
+            !query ||
+            name.toLowerCase().includes(query) ||
+            muscle.toLowerCase().includes(query) ||
+            equip.toLowerCase().includes(query);
+          return matchMuscle && matchText;
+        });
+
+        document.getElementById('catalogCountLabel').textContent =
+          `${filtered.length} of ${exerciseCatalog.length}`;
+
+        const list = document.getElementById('catalogList');
+        list.innerHTML = filtered
+          .map(
+            ([name, muscle, equip]) => `
+            <div class="catalog-item">
+              <div>
+                <div class="catalog-name">${name}</div>
+                <div class="catalog-meta">${muscle}, ${equip}</div>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+      }
+
+      // ===================================================================
+      // PROGRESS
+      // ===================================================================
+      function renderProgress() {
+        const pills = document.getElementById('progressLiftPills');
+        pills.innerHTML = progressLifts
+          .map(
+            (l, idx) => `
+            <button class="filter-chip ${idx === currentProgressIdx ? 'active' : ''}" onclick="selectProgressLift(${idx})">
+              ${l.name}
+            </button>
+          `
+          )
+          .join('');
+
+        const item = progressLifts[currentProgressIdx];
+        document.getElementById('progLiftTitle').textContent = item.name;
+        document.getElementById('progLiftMeta').textContent =
+          `${item.meta} • e1RM`;
+        document.getElementById('progLiftDelta').textContent = item.delta;
+
+        const min = Math.min(...item.e1rm) - 10;
+        const max = Math.max(...item.e1rm) + 4;
+        const bars = document.getElementById('e1rmChartBars');
+        bars.innerHTML = item.e1rm
+          .map((val, wIdx) => {
+            const pct = Math.round(((val - min) / (max - min)) * 75) + 25;
+            return `
+              <div class="bar-col ${wIdx === 3 ? 'current' : ''}">
+                <span class="bar-val">${val}</span>
+                <div class="bar-fill" style="height: ${pct}%"></div>
+                <span class="bar-wk">W${wIdx + 1}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+        const bioGrid = document.getElementById('bioTrendGrid');
+        bioGrid.innerHTML = `
+          <div class="bio-stat">
+            <span class="bio-stat-label">Soreness</span>
+            <span class="bio-stat-val">${item.bio.soreness}/4</span>
+          </div>
+          <div class="bio-stat">
+            <span class="bio-stat-label">Joint Pain</span>
+            <span class="bio-stat-val">${item.bio.pain}/2</span>
+          </div>
+          <div class="bio-stat">
+            <span class="bio-stat-label">Pump</span>
+            <span class="bio-stat-val">${item.bio.pump}/3</span>
+          </div>
+          <div class="bio-stat">
+            <span class="bio-stat-label">Workload</span>
+            <span class="bio-stat-val">${item.bio.workload}/4</span>
+          </div>
+        `;
+      }
+
+      function selectProgressLift(idx) {
+        currentProgressIdx = idx;
+        renderProgress();
+      }
+
+      // Initialize
+      renderLogger();
+      renderBuilder();
+      initSwipeGesture();
+      renderCatalogFilters();
+      renderCatalog();
+      renderProgress();
+    </script>
+  </body>
+</html>
