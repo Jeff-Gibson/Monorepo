@@ -5,7 +5,7 @@
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "sharedGlobals": [
       "{workspaceRoot}/.github/workflows/ci.yml",
-      "{workspaceRoot}/.nx/workflows/agents.yaml"
+      "{workspaceRoot}/.nx/pipelines/ci.yaml"
     ]
   },
   "targetDefaults": {
