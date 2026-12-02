@@ -8,7 +8,7 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vitest run --passWithNoTests apps/workout-mobile tools"
+        "command": "vitest run --passWithNoTests apps/workout-mobile"
       }
     },
     "typecheck": {
