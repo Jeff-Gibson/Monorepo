@@ -9,6 +9,12 @@
     },
     "lint": {
       "cache": true
+    },
+    "typecheck": {
+      "cache": true
+    },
+    "e2e": {
+      "cache": true
     }
   },
   "analytics": true

@@ -1,11 +1,15 @@
 import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  createWorkoutSqliteRpcManager,
+  resolveWorkoutSqlitePath,
+  type RuntimeDataAccessModule,
+  type WorkoutRpcPayload,
+} from './src/sqlite-rpc-server.ts';
 
 const workspaceRoot = resolve(import.meta.dirname, '../..');
-const sqliteFilePath = resolve(
-  workspaceRoot,
-  'apps/workout-mobile/.workout-local.sqlite'
-);
+const sqliteFilePath = resolveWorkoutSqlitePath(workspaceRoot, process.env);
+const resetOnBoot = process.env.WORKOUT_E2E_RESET_ON_BOOT === '1';
 const dataAccessEntryPath = resolve(
   workspaceRoot,
   'packages/workout-data-access/src/index.ts'
@@ -59,43 +63,14 @@ export default {
           ) => void;
         };
       }) {
-        let reposPromise: Promise<{
-          exercise: Record<string, (...args: unknown[]) => Promise<unknown>>;
-          equipmentProfile: Record<
-            string,
-            (...args: unknown[]) => Promise<unknown>
-          >;
-          mesocycle: Record<string, (...args: unknown[]) => Promise<unknown>>;
-        }> | null = null;
-
-        const getRepos = () => {
-          if (!reposPromise) {
-            reposPromise = (async () => {
-              const mod = (await server.ssrLoadModule(dataAccessEntryPath)) as {
-                createSqliteWorkoutDatabase: (
-                  filename: string
-                ) => Promise<unknown>;
-                SqliteExerciseRepository: new (
-                  db: unknown
-                ) => Record<string, (...args: unknown[]) => Promise<unknown>>;
-                SqliteEquipmentProfileRepository: new (
-                  db: unknown
-                ) => Record<string, (...args: unknown[]) => Promise<unknown>>;
-                SqliteMesocycleRepository: new (
-                  db: unknown
-                ) => Record<string, (...args: unknown[]) => Promise<unknown>>;
-              };
-
-              const db = await mod.createSqliteWorkoutDatabase(sqliteFilePath);
-              return {
-                exercise: new mod.SqliteExerciseRepository(db),
-                equipmentProfile: new mod.SqliteEquipmentProfileRepository(db),
-                mesocycle: new mod.SqliteMesocycleRepository(db),
-              };
-            })();
-          }
-          return reposPromise;
-        };
+        const rpcManager = createWorkoutSqliteRpcManager({
+          sqliteFilePath,
+          resetOnBoot,
+          loadDataAccessModule: async () => {
+            const mod = await server.ssrLoadModule(dataAccessEntryPath);
+            return mod as unknown as RuntimeDataAccessModule;
+          },
+        });
 
         server.middlewares.use('/api/rpc', async (req, res, next) => {
           if (req.method !== 'POST') {
@@ -104,52 +79,18 @@ export default {
           }
 
           try {
-            const body = (await readJsonBody(req)) as {
-              repository?: 'exercise' | 'equipmentProfile' | 'mesocycle';
-              method?: string;
-              args?: unknown[];
-            };
-
-            const repos = await getRepos();
-            const repoName = body.repository;
-            const methodName = body.method;
-            const args = Array.isArray(body.args) ? body.args : [];
-
-            if (!repoName || !(repoName in repos)) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(
-                JSON.stringify({
-                  error: `Unknown repository: ${String(repoName)}`,
-                })
-              );
-              return;
-            }
-
-            const targetRepo = repos[repoName];
-            const fn = methodName ? targetRepo[methodName] : undefined;
-
-            if (typeof fn !== 'function') {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(
-                JSON.stringify({
-                  error: `Unknown method: ${String(repoName)}.${String(methodName)}`,
-                })
-              );
-              return;
-            }
-
-            const result = await fn.apply(targetRepo, args);
+            const body = (await readJsonBody(req)) as WorkoutRpcPayload;
+            const result = await rpcManager.dispatch(body);
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ result }));
           } catch (err) {
-            res.statusCode = 500;
+            const message = err instanceof Error ? err.message : String(err);
+            res.statusCode = message.startsWith('Unknown ') ? 400 : 500;
             res.setHeader('Content-Type', 'application/json');
             res.end(
               JSON.stringify({
-                error: err instanceof Error ? err.message : String(err),
+                error: message,
               })
             );
           }

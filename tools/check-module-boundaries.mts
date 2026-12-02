@@ -15,6 +15,7 @@ const ALLOWED_TYPE_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
   'type:domain': ['type:domain'],
   'type:data-access': ['type:domain', 'type:data-access'],
   'type:app': ['type:domain', 'type:data-access', 'type:app'],
+  'type:e2e': ['type:domain', 'type:data-access', 'type:app', 'type:e2e'],
 };
 
 const FORBIDDEN_DOMAIN_IMPORTS = [
@@ -60,6 +61,7 @@ function loadWorkspaceProjects(workspaceRoot: string): ProjectMeta[] {
     'packages/workout-domain',
     'packages/workout-data-access',
     'apps/workout-mobile',
+    'apps/workout-mobile-e2e',
   ];
 
   return projectDirs.map((relDir) => {
@@ -89,7 +91,11 @@ function loadWorkspaceProjects(workspaceRoot: string): ProjectMeta[] {
 export function checkModuleBoundaries(
   workspaceRoot: string,
   targetProjectName?: string
-): { readonly valid: boolean; readonly errors: readonly string[] } {
+): {
+  readonly valid: boolean;
+  readonly errors: readonly string[];
+  readonly checkedProjects: readonly string[];
+} {
   const projects = loadWorkspaceProjects(workspaceRoot);
   const projectByPackageName = new Map<string, ProjectMeta>();
   for (const p of projects) {
@@ -101,6 +107,10 @@ export function checkModuleBoundaries(
     : projects;
 
   const errors: string[] = [];
+
+  if (targetProjectName && projectsToCheck.length === 0) {
+    errors.push(`Unknown workspace project "${targetProjectName}".`);
+  }
 
   for (const project of projectsToCheck) {
     if (!project.scopeTag || !project.typeTag) {
@@ -157,6 +167,7 @@ export function checkModuleBoundaries(
   return {
     valid: errors.length === 0,
     errors,
+    checkedProjects: projectsToCheck.map((p) => p.name),
   };
 }
 

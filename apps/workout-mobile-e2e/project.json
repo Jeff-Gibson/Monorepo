@@ -1,0 +1,28 @@
+{
+  "name": "workout-mobile-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/workout-mobile-e2e/src",
+  "projectType": "application",
+  "tags": ["scope:workout", "type:e2e"],
+  "implicitDependencies": ["workout-mobile"],
+  "targets": {
+    "e2e": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "playwright test --config apps/workout-mobile-e2e/playwright.config.ts"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node tools/check-module-boundaries.mts workout-mobile-e2e"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p apps/workout-mobile-e2e/tsconfig.json"
+      }
+    }
+  }
+}
