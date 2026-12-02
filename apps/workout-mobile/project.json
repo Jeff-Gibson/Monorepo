@@ -28,6 +28,13 @@
       "options": {
         "command": "node tools/check-module-boundaries.mts workout-mobile"
       }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "vite --config apps/workout-mobile/vite.config.ts"
+      }
     }
   }
 }
