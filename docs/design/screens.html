@@ -1,1759 +1,2668 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Workout App — Visual Design Artifact & Component Spec</title>
-  <style>
-    :root {
-      /* Core Palette - Dark Gym First */
-      --bg-canvas: #080a0f;
-      --bg-device: #0f1219;
-      --bg-surface: #171c26;
-      --bg-surface-elevated: #1f2633;
-      --bg-surface-hover: #283040;
-      --border-subtle: #262f3f;
-      --border-focus: #4f6387;
-
-      /* Text */
-      --text-primary: #f3f6fc;
-      --text-secondary: #9ba6bc;
-      --text-muted: #647087;
-
-      /* Brand & Accents (RP Inspired Crimson/Coral + Electric Telemetry) */
-      --brand-primary: #e53935;
-      --brand-primary-soft: rgba(229, 57, 53, 0.16);
-      --brand-primary-border: rgba(229, 57, 53, 0.4);
-
-      /* Priority Track Colors */
-      --prio-emphasize: #ff4d4d;
-      --prio-emphasize-bg: rgba(255, 77, 77, 0.15);
-      --prio-grow: #3b82f6;
-      --prio-grow-bg: rgba(59, 130, 246, 0.15);
-      --prio-maintain: #64748b;
-      --prio-maintain-bg: rgba(100, 116, 139, 0.18);
-
-      /* Semantic Status */
-      --status-success: #10b981;
-      --status-success-bg: rgba(16, 185, 129, 0.16);
-      --status-warning: #f59e0b;
-      --status-warning-bg: rgba(245, 158, 11, 0.16);
-      --status-purple: #a855f7;
-      --status-purple-bg: rgba(168, 85, 247, 0.16);
-
-      /* Typography & Radii */
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-      --font-mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
-      --radius-sm: 8px;
-      --radius-md: 12px;
-      --radius-lg: 16px;
-      --radius-xl: 24px;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      background-color: var(--bg-canvas);
-      color: var(--text-primary);
-      font-family: var(--font-sans);
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
-
-    /* Top Control Bar */
-    .artifact-header {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: rgba(15, 18, 25, 0.92);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-subtle);
-      padding: 14px 28px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-
-    .artifact-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 15px;
-      letter-spacing: -0.5px;
-      color: white;
-      box-shadow: 0 4px 12px rgba(229, 57, 53, 0.35);
-    }
-
-    .artifact-title h1 {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: -0.2px;
-    }
-
-    .artifact-title p {
-      font-size: 12px;
-      color: var(--text-secondary);
-    }
-
-    .header-controls {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .mode-toggle {
-      display: flex;
-      background: var(--bg-surface);
-      padding: 3px;
-      border-radius: 10px;
-      border: 1px solid var(--border-subtle);
-    }
-
-    .mode-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-secondary);
-      padding: 7px 14px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .mode-btn.active {
-      background: var(--brand-primary);
-      color: #fff;
-    }
-
-    .slice-filter-bar {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .slice-chip {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-secondary);
-      padding: 6px 11px;
-      border-radius: 8px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .slice-chip:hover,
-    .slice-chip.active {
-      border-color: var(--brand-primary);
-      color: var(--text-primary);
-      background: var(--brand-primary-soft);
-    }
-
-    /* Design Token Strip */
-    .token-strip {
-      max-width: 1680px;
-      margin: 20px auto 8px;
-      padding: 0 28px;
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .token-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 11px;
-      color: var(--text-secondary);
-    }
-
-    .token-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-    }
-
-    /* Main Gallery Grid */
-    .screens-gallery {
-      max-width: 1680px;
-      margin: 0 auto;
-      padding: 20px 28px 60px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(385px, 1fr));
-      gap: 32px;
-      align-items: start;
-    }
-
-    .screens-gallery.single-mode {
-      display: flex;
-      justify-content: center;
-      padding-top: 24px;
-    }
-
-    .screens-gallery.single-mode .screen-card {
-      display: none;
-    }
-
-    .screens-gallery.single-mode .screen-card.active-single {
-      display: flex;
-    }
-
-    .screen-card {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .screen-meta {
-      width: 375px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .screen-meta-title {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .screen-meta-title h2 {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    .screen-meta-title span {
-      font-size: 11px;
-      font-family: var(--font-mono);
-      color: var(--text-muted);
-    }
-
-    .linear-badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 4px 9px;
-      border-radius: 6px;
-      background: var(--brand-primary-soft);
-      color: #ff7976;
-      border: 1px solid var(--brand-primary-border);
-      font-family: var(--font-mono);
-    }
-
-    /* Mobile Phone Frame (iPhone 15 Pro 375x790 viewport) */
-    .phone-frame {
-      width: 375px;
-      height: 790px;
-      background: var(--bg-device);
-      border-radius: 42px;
-      border: 8px solid #222938;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      position: relative;
-    }
-
-    /* Status Bar */
-    .status-bar {
-      height: 36px;
-      padding: 0 22px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-primary);
-      flex-shrink: 0;
-      background: var(--bg-device);
-    }
-
-    .dynamic-island {
-      width: 96px;
-      height: 22px;
-      background: #000;
-      border-radius: 20px;
-    }
-
-    .status-icons {
-      display: flex;
-      gap: 5px;
-      align-items: center;
-      font-size: 11px;
-    }
-
-    /* Screen App Header */
-    .app-header {
-      padding: 10px 16px 12px;
-      border-bottom: 1px solid var(--border-subtle);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg-device);
-      flex-shrink: 0;
-    }
-
-    .app-header-title {
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: -0.3px;
-    }
-
-    .app-header-sub {
-      font-size: 11px;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
-
-    /* Screen Scroll Body */
-    .phone-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 14px 16px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .phone-body::-webkit-scrollbar {
-      width: 4px;
-    }
-    .phone-body::-webkit-scrollbar-thumb {
-      background: var(--border-subtle);
-      border-radius: 4px;
-    }
-
-    /* Bottom Tab Navigation */
-    .tab-bar {
-      height: 64px;
-      background: rgba(23, 28, 38, 0.96);
-      border-top: 1px solid var(--border-subtle);
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      padding: 6px 8px 10px;
-      flex-shrink: 0;
-    }
-
-    .tab-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      color: var(--text-muted);
-      font-size: 10px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .tab-item.active {
-      color: var(--brand-primary);
-    }
-
-    .tab-icon {
-      font-size: 16px;
-      line-height: 1;
-    }
-
-    /* Reusable UI Components */
-    .meso-banner {
-      background: linear-gradient(135deg, rgba(229, 57, 53, 0.2) 0%, rgba(23, 28, 38, 0.95) 100%);
-      border: 1px solid var(--brand-primary-border);
-      border-radius: var(--radius-md);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .meso-banner-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-      padding: 3px 8px;
-      border-radius: 6px;
-    }
-
-    .badge-rir {
-      background: var(--status-purple-bg);
-      color: #c084fc;
-      border: 1px solid rgba(168, 85, 247, 0.35);
-    }
-
-    .badge-emphasize {
-      background: var(--prio-emphasize-bg);
-      color: #ff6b6b;
-      border: 1px solid rgba(255, 77, 77, 0.35);
-    }
-
-    .badge-grow {
-      background: var(--prio-grow-bg);
-      color: #60a5fa;
-      border: 1px solid rgba(59, 130, 246, 0.35);
-    }
-
-    .badge-maintain {
-      background: var(--prio-maintain-bg);
-      color: #94a3b8;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-    }
-
-    .badge-success {
-      background: var(--status-success-bg);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.35);
-    }
-
-    /* Priority Bars Indicator (1, 2, or 3 bars like RP) */
-    .prio-bars {
-      display: inline-flex;
-      gap: 2px;
-      align-items: flex-end;
-      height: 10px;
-    }
-    .prio-bar {
-      width: 3px;
-      background: currentColor;
-      border-radius: 1px;
-      opacity: 0.25;
-    }
-    .prio-bar.on {
-      opacity: 1;
-    }
-    .prio-bar:nth-child(1) { height: 5px; }
-    .prio-bar:nth-child(2) { height: 8px; }
-    .prio-bar:nth-child(3) { height: 11px; }
-
-    /* Cards */
-    .card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-    }
-
-    .card-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    .card-subtitle {
-      font-size: 11px;
-      color: var(--text-secondary);
-    }
-
-    /* Buttons */
-    .btn-primary {
-      width: 100%;
-      background: var(--brand-primary);
-      color: #fff;
-      border: none;
-      border-radius: var(--radius-sm);
-      padding: 12px 16px;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 4px 14px rgba(229, 57, 53, 0.3);
-    }
-
-    .btn-secondary {
-      background: var(--bg-surface-elevated);
-      color: var(--text-primary);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 7px 11px;
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    /* Set Table in Active Logger */
-    .set-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin-top: 4px;
-    }
-
-    .set-table th {
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--text-muted);
-      text-align: center;
-      padding-bottom: 6px;
-      text-transform: uppercase;
-    }
-
-    .set-table th:first-child {
-      text-align: left;
-    }
-
-    .set-row td {
-      padding: 5px 3px;
-      text-align: center;
-      font-size: 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.04);
-    }
-
-    .set-row.completed td {
-      background: rgba(16, 185, 129, 0.07);
-    }
-
-    .set-num {
-      font-weight: 700;
-      color: var(--text-secondary);
-      text-align: left !important;
-      padding-left: 4px !important;
-    }
-
-    .set-prev {
-      font-size: 11px;
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-    }
-
-    .set-input {
-      width: 54px;
-      background: var(--bg-device);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-primary);
-      border-radius: 6px;
-      padding: 5px 4px;
-      text-align: center;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 700;
-    }
-
-    .set-check {
-      width: 24px;
-      height: 24px;
-      border-radius: 6px;
-      border: 1.5px solid var(--border-focus);
-      background: var(--bg-device);
-      color: transparent;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 800;
-    }
-
-    .set-check.checked {
-      background: var(--status-success);
-      border-color: var(--status-success);
-      color: #06281e;
-    }
-
-    /* Segmented Controls */
-    .segmented-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      background: var(--bg-device);
-      padding: 3px;
-      border-radius: 8px;
-      border: 1px solid var(--border-subtle);
-      gap: 3px;
-    }
-
-    .seg-option {
-      text-align: center;
-      padding: 6px 4px;
-      font-size: 11px;
-      font-weight: 600;
-      border-radius: 6px;
-      color: var(--text-secondary);
-      cursor: pointer;
-    }
-
-    .seg-option.active-maintain {
-      background: var(--prio-maintain-bg);
-      color: #cbd5e1;
-      border: 1px solid rgba(148, 163, 184, 0.4);
-    }
-
-    .seg-option.active-grow {
-      background: var(--prio-grow-bg);
-      color: #93c5fd;
-      border: 1px solid rgba(59, 130, 246, 0.45);
-    }
-
-    .seg-option.active-emphasize {
-      background: var(--prio-emphasize-bg);
-      color: #fca5a5;
-      border: 1px solid rgba(255, 77, 77, 0.5);
-    }
-
-    /* Calendar Matrix Grid */
-    .matrix-grid {
-      display: grid;
-      grid-template-columns: 52px repeat(5, 1fr);
-      gap: 6px;
-      align-items: center;
-    }
-
-    .matrix-header {
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--text-secondary);
-      text-align: center;
-    }
-
-    .matrix-day-label {
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--text-secondary);
-    }
-
-    .matrix-cell {
-      height: 36px;
-      border-radius: 7px;
-      border: 1px solid var(--border-subtle);
-      background: var(--bg-surface-elevated);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-size: 10px;
-      font-weight: 700;
-    }
-
-    .matrix-cell.done {
-      background: var(--status-success-bg);
-      border-color: rgba(16, 185, 129, 0.4);
-      color: #34d399;
-    }
-
-    .matrix-cell.active-day {
-      background: var(--brand-primary-soft);
-      border: 1.5px solid var(--brand-primary);
-      color: #ff8a80;
-    }
-
-    .matrix-cell.deload {
-      border-style: dashed;
-      color: var(--text-muted);
-    }
-
-    /* Volume Landmark Bar */
-    .landmark-track {
-      position: relative;
-      height: 12px;
-      background: var(--bg-device);
-      border-radius: 999px;
-      overflow: hidden;
-      border: 1px solid var(--border-subtle);
-      margin-top: 4px;
-    }
-
-    .landmark-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #3b82f6 0%, #e53935 100%);
-    }
-
-    .landmark-markers {
-      display: flex;
-      justify-content: space-between;
-      font-size: 9px;
-      font-family: var(--font-mono);
-      color: var(--text-muted);
-      margin-top: 3px;
-    }
-
-    /* Biofeedback Sheet Overlay */
-    .sheet-backdrop {
-      background: rgba(8, 10, 15, 0.72);
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-    }
-
-    .bottom-sheet {
-      background: var(--bg-surface);
-      border-top: 1px solid var(--border-focus);
-      border-radius: 22px 22px 0 0;
-      padding: 14px 16px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.6);
-    }
-
-    .sheet-handle {
-      width: 38px;
-      height: 4px;
-      background: var(--border-focus);
-      border-radius: 99px;
-      margin: 0 auto 2px;
-    }
-
-    .rating-pill-group {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-    }
-
-    .rating-pill-group.cols-4 {
-      grid-template-columns: repeat(4, 1fr);
-    }
-
-    .rating-pill {
-      background: var(--bg-device);
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
-      padding: 8px 4px;
-      text-align: center;
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text-secondary);
-      cursor: pointer;
-    }
-
-    .rating-pill.selected {
-      background: var(--brand-primary-soft);
-      border-color: var(--brand-primary);
-      color: #fff;
-    }
-
-    .filter-pills {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding-bottom: 2px;
-    }
-
-    .filter-pill {
-      white-space: nowrap;
-      padding: 5px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-secondary);
-    }
-
-    .filter-pill.active {
-      background: var(--brand-primary);
-      border-color: var(--brand-primary);
-      color: #fff;
-    }
-  </style>
-</head>
-<body>
-
-  <!-- Sticky Top Bar -->
-  <header class="artifact-header">
-    <div class="artifact-brand">
-      <div class="brand-logo">RP</div>
-      <div class="artifact-title">
-        <h1>Workout App — Mobile UI Reference & Component Spec</h1>
-        <p>Interactive Visual Reference for Vertical Slices JEF-5 through JEF-9 (React Native / Expo Target)</p>
-      </div>
-    </div>
-
-    <div class="header-controls">
-      <div class="slice-filter-bar" id="sliceFilters">
-        <button class="slice-chip active" onclick="filterSlice('all', this)">All 7 Screens</button>
-        <button class="slice-chip" onclick="filterSlice('JEF-5', this)">JEF-5: Catalog & Shell</button>
-        <button class="slice-chip" onclick="filterSlice('JEF-6', this)">JEF-6: Meso Builder</button>
-        <button class="slice-chip" onclick="filterSlice('JEF-7', this)">JEF-7: Live Logger</button>
-        <button class="slice-chip" onclick="filterSlice('JEF-8', this)">JEF-8: Biofeedback</button>
-        <button class="slice-chip" onclick="filterSlice('JEF-9', this)">JEF-9: Analytics</button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Design System Tokens Bar -->
-  <section class="token-strip">
-    <div class="token-pill"><span class="token-dot" style="background:#ff4d4d"></span> <strong>Emphasize (3 Bars):</strong> MEV &rarr; MRV Aggressive Scaling</div>
-    <div class="token-pill"><span class="token-dot" style="background:#3b82f6"></span> <strong>Grow (2 Bars):</strong> Steady MEV/MAV Progression</div>
-    <div class="token-pill"><span class="token-dot" style="background:#64748b"></span> <strong>Maintain (1 Bar):</strong> Hold at MV (Recovery Saver)</div>
-    <div class="token-pill"><span class="token-dot" style="background:#a855f7"></span> <strong>RIR Target Ramp:</strong> W1: 3 RIR &rarr; W4: 0 RIR &rarr; W5: Deload</div>
-    <div class="token-pill"><span class="token-dot" style="background:#10b981"></span> <strong>Local-First Seam:</strong> Async Repository + SQLite UUID Sync</div>
-  </section>
-
-  <!-- 7-Screen Visual Gallery -->
-  <main class="screens-gallery" id="screensGallery">
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 1: TODAY / WORKOUT DASHBOARD (JEF-7)                       -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-7" id="screen-1">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>1. Today / Workout Dashboard</h2>
-          <span>/(tabs)/index.tsx</span>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Workout App — Visual Design Artifact & Component Spec</title>
+    <style>
+      :root {
+        /* Core Palette - Dark Gym First */
+        --bg-canvas: #080a0f;
+        --bg-device: #0f1219;
+        --bg-surface: #171c26;
+        --bg-surface-elevated: #1f2633;
+        --bg-surface-hover: #283040;
+        --border-subtle: #262f3f;
+        --border-focus: #4f6387;
+
+        /* Text */
+        --text-primary: #f3f6fc;
+        --text-secondary: #9ba6bc;
+        --text-muted: #647087;
+
+        /* Brand & Accents (RP Inspired Crimson/Coral + Electric Telemetry) */
+        --brand-primary: #e53935;
+        --brand-primary-soft: rgba(229, 57, 53, 0.16);
+        --brand-primary-border: rgba(229, 57, 53, 0.4);
+
+        /* Priority Track Colors */
+        --prio-emphasize: #ff4d4d;
+        --prio-emphasize-bg: rgba(255, 77, 77, 0.15);
+        --prio-grow: #3b82f6;
+        --prio-grow-bg: rgba(59, 130, 246, 0.15);
+        --prio-maintain: #64748b;
+        --prio-maintain-bg: rgba(100, 116, 139, 0.18);
+
+        /* Semantic Status */
+        --status-success: #10b981;
+        --status-success-bg: rgba(16, 185, 129, 0.16);
+        --status-warning: #f59e0b;
+        --status-warning-bg: rgba(245, 158, 11, 0.16);
+        --status-purple: #a855f7;
+        --status-purple-bg: rgba(168, 85, 247, 0.16);
+
+        /* Typography & Radii */
+        --font-sans:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter,
+          Helvetica, Arial, sans-serif;
+        --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+        --radius-sm: 8px;
+        --radius-md: 12px;
+        --radius-lg: 16px;
+        --radius-xl: 24px;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background-color: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        min-height: 100vh;
+        overflow-x: hidden;
+      }
+
+      /* Top Control Bar */
+      .artifact-header {
+        position: sticky;
+        top: 0;
+        z-index: 100;
+        background: rgba(15, 18, 25, 0.92);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border-subtle);
+        padding: 14px 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .artifact-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .brand-logo {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 15px;
+        letter-spacing: -0.5px;
+        color: white;
+        box-shadow: 0 4px 12px rgba(229, 57, 53, 0.35);
+      }
+
+      .artifact-title h1 {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.2px;
+      }
+
+      .artifact-title p {
+        font-size: 12px;
+        color: var(--text-secondary);
+      }
+
+      .header-controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .mode-toggle {
+        display: flex;
+        background: var(--bg-surface);
+        padding: 3px;
+        border-radius: 10px;
+        border: 1px solid var(--border-subtle);
+      }
+
+      .mode-btn {
+        background: transparent;
+        border: none;
+        color: var(--text-secondary);
+        padding: 7px 14px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .mode-btn.active {
+        background: var(--brand-primary);
+        color: #fff;
+      }
+
+      .slice-filter-bar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .slice-chip {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-secondary);
+        padding: 6px 11px;
+        border-radius: 8px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .slice-chip:hover,
+      .slice-chip.active {
+        border-color: var(--brand-primary);
+        color: var(--text-primary);
+        background: var(--brand-primary-soft);
+      }
+
+      /* Design Token Strip */
+      .token-strip {
+        max-width: 1680px;
+        margin: 20px auto 8px;
+        padding: 0 28px;
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .token-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      .token-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+
+      /* Main Gallery Grid */
+      .screens-gallery {
+        max-width: 1680px;
+        margin: 0 auto;
+        padding: 20px 28px 60px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(385px, 1fr));
+        gap: 32px;
+        align-items: start;
+      }
+
+      .screens-gallery.single-mode {
+        display: flex;
+        justify-content: center;
+        padding-top: 24px;
+      }
+
+      .screens-gallery.single-mode .screen-card {
+        display: none;
+      }
+
+      .screens-gallery.single-mode .screen-card.active-single {
+        display: flex;
+      }
+
+      .screen-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .screen-meta {
+        width: 375px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .screen-meta-title {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .screen-meta-title h2 {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .screen-meta-title span {
+        font-size: 11px;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+      }
+
+      .linear-badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 9px;
+        border-radius: 6px;
+        background: var(--brand-primary-soft);
+        color: #ff7976;
+        border: 1px solid var(--brand-primary-border);
+        font-family: var(--font-mono);
+      }
+
+      /* Mobile Phone Frame (iPhone 15 Pro 375x790 viewport) */
+      .phone-frame {
+        width: 375px;
+        height: 790px;
+        background: var(--bg-device);
+        border-radius: 42px;
+        border: 8px solid #222938;
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.65),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+
+      /* Status Bar */
+      .status-bar {
+        height: 36px;
+        padding: 0 22px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-primary);
+        flex-shrink: 0;
+        background: var(--bg-device);
+      }
+
+      .dynamic-island {
+        width: 96px;
+        height: 22px;
+        background: #000;
+        border-radius: 20px;
+      }
+
+      .status-icons {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        font-size: 11px;
+      }
+
+      /* Screen App Header */
+      .app-header {
+        padding: 10px 16px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--bg-device);
+        flex-shrink: 0;
+      }
+
+      .app-header-title {
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+
+      .app-header-sub {
+        font-size: 11px;
+        color: var(--text-secondary);
+        margin-top: 2px;
+      }
+
+      /* Screen Scroll Body */
+      .phone-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px 16px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .phone-body::-webkit-scrollbar {
+        width: 4px;
+      }
+      .phone-body::-webkit-scrollbar-thumb {
+        background: var(--border-subtle);
+        border-radius: 4px;
+      }
+
+      /* Bottom Tab Navigation */
+      .tab-bar {
+        height: 64px;
+        background: rgba(23, 28, 38, 0.96);
+        border-top: 1px solid var(--border-subtle);
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 6px 8px 10px;
+        flex-shrink: 0;
+      }
+
+      .tab-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .tab-item.active {
+        color: var(--brand-primary);
+      }
+
+      .tab-icon {
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      /* Reusable UI Components */
+      .meso-banner {
+        background: linear-gradient(
+          135deg,
+          rgba(229, 57, 53, 0.2) 0%,
+          rgba(23, 28, 38, 0.95) 100%
+        );
+        border: 1px solid var(--brand-primary-border);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .meso-banner-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        padding: 3px 8px;
+        border-radius: 6px;
+      }
+
+      .badge-rir {
+        background: var(--status-purple-bg);
+        color: #c084fc;
+        border: 1px solid rgba(168, 85, 247, 0.35);
+      }
+
+      .badge-emphasize {
+        background: var(--prio-emphasize-bg);
+        color: #ff6b6b;
+        border: 1px solid rgba(255, 77, 77, 0.35);
+      }
+
+      .badge-grow {
+        background: var(--prio-grow-bg);
+        color: #60a5fa;
+        border: 1px solid rgba(59, 130, 246, 0.35);
+      }
+
+      .badge-maintain {
+        background: var(--prio-maintain-bg);
+        color: #94a3b8;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+      }
+
+      .badge-success {
+        background: var(--status-success-bg);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.35);
+      }
+
+      /* Priority Bars Indicator (1, 2, or 3 bars like RP) */
+      .prio-bars {
+        display: inline-flex;
+        gap: 2px;
+        align-items: flex-end;
+        height: 10px;
+      }
+      .prio-bar {
+        width: 3px;
+        background: currentColor;
+        border-radius: 1px;
+        opacity: 0.25;
+      }
+      .prio-bar.on {
+        opacity: 1;
+      }
+      .prio-bar:nth-child(1) {
+        height: 5px;
+      }
+      .prio-bar:nth-child(2) {
+        height: 8px;
+      }
+      .prio-bar:nth-child(3) {
+        height: 11px;
+      }
+
+      /* Cards */
+      .card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .card-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .card-subtitle {
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      /* Buttons */
+      .btn-primary {
+        width: 100%;
+        background: var(--brand-primary);
+        color: #fff;
+        border: none;
+        border-radius: var(--radius-sm);
+        padding: 12px 16px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 4px 14px rgba(229, 57, 53, 0.3);
+      }
+
+      .btn-secondary {
+        background: var(--bg-surface-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        padding: 7px 11px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      /* Set Table in Active Logger */
+      .set-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 4px;
+      }
+
+      .set-table th {
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--text-muted);
+        text-align: center;
+        padding-bottom: 6px;
+        text-transform: uppercase;
+      }
+
+      .set-table th:first-child {
+        text-align: left;
+      }
+
+      .set-row td {
+        padding: 5px 3px;
+        text-align: center;
+        font-size: 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.04);
+      }
+
+      .set-row.completed td {
+        background: rgba(16, 185, 129, 0.07);
+      }
+
+      .set-num {
+        font-weight: 700;
+        color: var(--text-secondary);
+        text-align: left !important;
+        padding-left: 4px !important;
+      }
+
+      .set-prev {
+        font-size: 11px;
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+      }
+
+      .set-input {
+        width: 54px;
+        background: var(--bg-device);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+        border-radius: 6px;
+        padding: 5px 4px;
+        text-align: center;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .set-check {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        border: 1.5px solid var(--border-focus);
+        background: var(--bg-device);
+        color: transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .set-check.checked {
+        background: var(--status-success);
+        border-color: var(--status-success);
+        color: #06281e;
+      }
+
+      /* Segmented Controls */
+      .segmented-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        background: var(--bg-device);
+        padding: 3px;
+        border-radius: 8px;
+        border: 1px solid var(--border-subtle);
+        gap: 3px;
+      }
+
+      .seg-option {
+        text-align: center;
+        padding: 6px 4px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 6px;
+        color: var(--text-secondary);
+        cursor: pointer;
+      }
+
+      .seg-option.active-maintain {
+        background: var(--prio-maintain-bg);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.4);
+      }
+
+      .seg-option.active-grow {
+        background: var(--prio-grow-bg);
+        color: #93c5fd;
+        border: 1px solid rgba(59, 130, 246, 0.45);
+      }
+
+      .seg-option.active-emphasize {
+        background: var(--prio-emphasize-bg);
+        color: #fca5a5;
+        border: 1px solid rgba(255, 77, 77, 0.5);
+      }
+
+      /* Calendar Matrix Grid */
+      .matrix-grid {
+        display: grid;
+        grid-template-columns: 52px repeat(5, 1fr);
+        gap: 6px;
+        align-items: center;
+      }
+
+      .matrix-header {
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        text-align: center;
+      }
+
+      .matrix-day-label {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-secondary);
+      }
+
+      .matrix-cell {
+        height: 36px;
+        border-radius: 7px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface-elevated);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .matrix-cell.done {
+        background: var(--status-success-bg);
+        border-color: rgba(16, 185, 129, 0.4);
+        color: #34d399;
+      }
+
+      .matrix-cell.active-day {
+        background: var(--brand-primary-soft);
+        border: 1.5px solid var(--brand-primary);
+        color: #ff8a80;
+      }
+
+      .matrix-cell.deload {
+        border-style: dashed;
+        color: var(--text-muted);
+      }
+
+      /* Volume Landmark Bar */
+      .landmark-track {
+        position: relative;
+        height: 12px;
+        background: var(--bg-device);
+        border-radius: 999px;
+        overflow: hidden;
+        border: 1px solid var(--border-subtle);
+        margin-top: 4px;
+      }
+
+      .landmark-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #3b82f6 0%, #e53935 100%);
+      }
+
+      .landmark-markers {
+        display: flex;
+        justify-content: space-between;
+        font-size: 9px;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        margin-top: 3px;
+      }
+
+      /* Biofeedback Sheet Overlay */
+      .sheet-backdrop {
+        background: rgba(8, 10, 15, 0.72);
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+
+      .bottom-sheet {
+        background: var(--bg-surface);
+        border-top: 1px solid var(--border-focus);
+        border-radius: 22px 22px 0 0;
+        padding: 14px 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.6);
+      }
+
+      .sheet-handle {
+        width: 38px;
+        height: 4px;
+        background: var(--border-focus);
+        border-radius: 99px;
+        margin: 0 auto 2px;
+      }
+
+      .rating-pill-group {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .rating-pill-group.cols-4 {
+        grid-template-columns: repeat(4, 1fr);
+      }
+
+      .rating-pill {
+        background: var(--bg-device);
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        padding: 8px 4px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        cursor: pointer;
+      }
+
+      .rating-pill.selected {
+        background: var(--brand-primary-soft);
+        border-color: var(--brand-primary);
+        color: #fff;
+      }
+
+      .filter-pills {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+      }
+
+      .filter-pill {
+        white-space: nowrap;
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-secondary);
+      }
+
+      .filter-pill.active {
+        background: var(--brand-primary);
+        border-color: var(--brand-primary);
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Sticky Top Bar -->
+    <header class="artifact-header">
+      <div class="artifact-brand">
+        <div class="brand-logo">RP</div>
+        <div class="artifact-title">
+          <h1>Workout App — Mobile UI Reference & Component Spec</h1>
+          <p>
+            Interactive Visual Reference for Vertical Slices JEF-5 through JEF-9
+            (React Native / Expo Target)
+          </p>
         </div>
-        <span class="linear-badge">JEF-7</span>
       </div>
 
-      <div class="phone-frame" id="frame-screen-1">
-        <div class="status-bar">
-          <span>9:41</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>100%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Today's Session</div>
-            <div class="app-header-sub">Upper / Lower Hypertrophy • Block #2</div>
-          </div>
-          <span class="badge badge-rir">Week 3 / 5 • 1 RIR</span>
-        </div>
-
-        <div class="phone-body">
-          <!-- Active Mesocycle Context Banner -->
-          <div class="meso-banner">
-            <div class="meso-banner-top">
-              <span style="font-size:11px;font-weight:700;color:#fca5a5;">DAY 2 OF 4 • LOWER BODY A</span>
-              <span style="font-size:11px;color:var(--text-secondary);">~52 min • 11 Sets</span>
-            </div>
-            <div style="font-size:13px;font-weight:600;">Target Effort: Leave 1 Rep in Reserve (1 RIR)</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
-              <span class="badge badge-emphasize">Quads • Emphasize (+1 set)</span>
-              <span class="badge badge-grow">Hamstrings • Grow</span>
-              <span class="badge badge-maintain">Calves • Maintain</span>
-            </div>
-          </div>
-
-          <div style="font-size:11px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.5px;margin-top:4px;">
-            Prescribed Exercise Order (4)
-          </div>
-
-          <!-- Exercise 1 -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-emphasize">Quads</span>
-                  <span style="font-size:10px;color:var(--text-muted);">Barbell • Compound</span>
-                </div>
-                <div class="card-title">1. High Bar Back Squat</div>
-              </div>
-              <span class="badge badge-success">4 Sets</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);background:var(--bg-device);padding:8px 10px;border-radius:8px;">
-              <span>Prescription: <strong style="color:var(--text-primary);">225 lbs × 8 reps</strong></span>
-              <span style="color:#c084fc;font-weight:700;">@ 1 RIR</span>
-            </div>
-            <div style="font-size:10px;color:#34d399;">
-              ↑ Autoregulated: +5 lbs &amp; +1 set added from Week 2 biofeedback
-            </div>
-          </div>
-
-          <!-- Exercise 2 -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-grow">Hamstrings</span>
-                  <span style="font-size:10px;color:var(--text-muted);">Machine • Isolation</span>
-                </div>
-                <div class="card-title">2. Seated Leg Curl</div>
-              </div>
-              <span class="badge badge-grow">3 Sets</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);background:var(--bg-device);padding:8px 10px;border-radius:8px;">
-              <span>Prescription: <strong style="color:var(--text-primary);">130 lbs × 12 reps</strong></span>
-              <span style="color:#c084fc;font-weight:700;">@ 1 RIR</span>
-            </div>
-          </div>
-
-          <!-- Exercise 3 -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-emphasize">Quads</span>
-                  <span style="font-size:10px;color:var(--text-muted);">Machine • Compound</span>
-                </div>
-                <div class="card-title">3. Hack Squat</div>
-              </div>
-              <span class="badge badge-success">3 Sets</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);background:var(--bg-device);padding:8px 10px;border-radius:8px;">
-              <span>Prescription: <strong style="color:var(--text-primary);">315 lbs × 10 reps</strong></span>
-              <span style="color:#c084fc;font-weight:700;">@ 1 RIR</span>
-            </div>
-          </div>
-
-          <!-- Exercise 4 -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-maintain">Calves</span>
-                  <span style="font-size:10px;color:var(--text-muted);">Machine • Isolation</span>
-                </div>
-                <div class="card-title">4. Standing Calf Raise</div>
-              </div>
-              <span class="badge badge-maintain">2 Sets</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);background:var(--bg-device);padding:8px 10px;border-radius:8px;">
-              <span>Prescription: <strong style="color:var(--text-primary);">160 lbs × 16 reps</strong></span>
-              <span style="color:#c084fc;font-weight:700;">@ 1 RIR</span>
-            </div>
-          </div>
-
-          <button class="btn-primary" style="margin-top:auto;">
-            <span>▶ START WORKOUT SESSION</span>
+      <div class="header-controls">
+        <div class="slice-filter-bar" id="sliceFilters">
+          <button class="slice-chip active" onclick="filterSlice('all', this)">
+            All 7 Screens
+          </button>
+          <button class="slice-chip" onclick="filterSlice('JEF-5', this)">
+            JEF-5: Catalog & Shell
+          </button>
+          <button class="slice-chip" onclick="filterSlice('JEF-6', this)">
+            JEF-6: Meso Builder
+          </button>
+          <button class="slice-chip" onclick="filterSlice('JEF-7', this)">
+            JEF-7: Live Logger
+          </button>
+          <button class="slice-chip" onclick="filterSlice('JEF-8', this)">
+            JEF-8: Biofeedback
+          </button>
+          <button class="slice-chip" onclick="filterSlice('JEF-9', this)">
+            JEF-9: Analytics
           </button>
         </div>
-
-        <nav class="tab-bar">
-          <div class="tab-item active"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
       </div>
-    </article>
+    </header>
 
-    <!-- ================================================================= -->
-    <!-- SCREEN 2: ACTIVE WORKOUT LOGGER (JEF-7)                           -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-7" id="screen-2">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>2. Active Workout Logger</h2>
-          <span>/workout/[sessionId].tsx</span>
-        </div>
-        <span class="linear-badge">JEF-7</span>
+    <!-- Design System Tokens Bar -->
+    <section class="token-strip">
+      <div class="token-pill">
+        <span class="token-dot" style="background: #ff4d4d"></span>
+        <strong>Emphasize (3 Bars):</strong> MEV &rarr; MRV Aggressive Scaling
       </div>
+      <div class="token-pill">
+        <span class="token-dot" style="background: #3b82f6"></span>
+        <strong>Grow (2 Bars):</strong> Steady MEV/MAV Progression
+      </div>
+      <div class="token-pill">
+        <span class="token-dot" style="background: #64748b"></span>
+        <strong>Maintain (1 Bar):</strong> Hold at MV (Recovery Saver)
+      </div>
+      <div class="token-pill">
+        <span class="token-dot" style="background: #a855f7"></span>
+        <strong>RIR Target Ramp:</strong> W1: 3 RIR &rarr; W4: 0 RIR &rarr; W5:
+        Deload
+      </div>
+      <div class="token-pill">
+        <span class="token-dot" style="background: #10b981"></span>
+        <strong>Local-First Seam:</strong> Async Repository + SQLite UUID Sync
+      </div>
+    </section>
 
-      <div class="phone-frame" id="frame-screen-2">
-        <div class="status-bar">
-          <span>9:58</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>96%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Day 2: Lower Body A</div>
-            <div class="app-header-sub">Elapsed: 17:42 • Rest Timer: 01:15</div>
+    <!-- 7-Screen Visual Gallery -->
+    <main class="screens-gallery" id="screensGallery">
+      <!-- ================================================================= -->
+      <!-- SCREEN 1: TODAY / WORKOUT DASHBOARD (JEF-7)                       -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-7" id="screen-1">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>1. Today / Workout Dashboard</h2>
+            <span>/(tabs)/index.tsx</span>
           </div>
-          <button class="btn-secondary" style="background:var(--status-success-bg);color:#34d399;border-color:rgba(16,185,129,0.4);">Finish</button>
+          <span class="linear-badge">JEF-7</span>
         </div>
 
-        <div class="phone-body">
-          <!-- Exercise 1 Active Card -->
-          <div class="card" style="border-color:var(--brand-primary-border);">
-            <div class="card-header">
+        <div class="phone-frame" id="frame-screen-1">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>100%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">Today's Session</div>
+              <div class="app-header-sub">
+                Upper / Lower Hypertrophy • Block #2
+              </div>
+            </div>
+            <span class="badge badge-rir">Week 3 / 5 • 1 RIR</span>
+          </div>
+
+          <div class="phone-body">
+            <!-- Active Mesocycle Context Banner -->
+            <div class="meso-banner">
+              <div class="meso-banner-top">
+                <span style="font-size: 11px; font-weight: 700; color: #fca5a5"
+                  >DAY 2 OF 4 • LOWER BODY A</span
+                >
+                <span style="font-size: 11px; color: var(--text-secondary)"
+                  >~52 min • 11 Sets</span
+                >
+              </div>
+              <div style="font-size: 13px; font-weight: 600">
+                Target Effort: Leave 1 Rep in Reserve (1 RIR)
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 6px;
+                  flex-wrap: wrap;
+                  margin-top: 2px;
+                "
+              >
+                <span class="badge badge-emphasize"
+                  >Quads • Emphasize (+1 set)</span
+                >
+                <span class="badge badge-grow">Hamstrings • Grow</span>
+                <span class="badge badge-maintain">Calves • Maintain</span>
+              </div>
+            </div>
+
+            <div
+              style="
+                font-size: 11px;
+                font-weight: 700;
+                color: var(--text-secondary);
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                margin-top: 4px;
+              "
+            >
+              Prescribed Exercise Order (4)
+            </div>
+
+            <!-- Exercise 1 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-emphasize">Quads</span>
+                    <span style="font-size: 10px; color: var(--text-muted)"
+                      >Barbell • Compound</span
+                    >
+                  </div>
+                  <div class="card-title">1. High Bar Back Squat</div>
+                </div>
+                <span class="badge badge-success">4 Sets</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  font-size: 12px;
+                  color: var(--text-secondary);
+                  background: var(--bg-device);
+                  padding: 8px 10px;
+                  border-radius: 8px;
+                "
+              >
+                <span
+                  >Prescription:
+                  <strong style="color: var(--text-primary)"
+                    >225 lbs × 8 reps</strong
+                  ></span
+                >
+                <span style="color: #c084fc; font-weight: 700">@ 1 RIR</span>
+              </div>
+              <div style="font-size: 10px; color: #34d399">
+                ↑ Autoregulated: +5 lbs &amp; +1 set added from Week 2
+                biofeedback
+              </div>
+            </div>
+
+            <!-- Exercise 2 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-grow">Hamstrings</span>
+                    <span style="font-size: 10px; color: var(--text-muted)"
+                      >Machine • Isolation</span
+                    >
+                  </div>
+                  <div class="card-title">2. Seated Leg Curl</div>
+                </div>
+                <span class="badge badge-grow">3 Sets</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  font-size: 12px;
+                  color: var(--text-secondary);
+                  background: var(--bg-device);
+                  padding: 8px 10px;
+                  border-radius: 8px;
+                "
+              >
+                <span
+                  >Prescription:
+                  <strong style="color: var(--text-primary)"
+                    >130 lbs × 12 reps</strong
+                  ></span
+                >
+                <span style="color: #c084fc; font-weight: 700">@ 1 RIR</span>
+              </div>
+            </div>
+
+            <!-- Exercise 3 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-emphasize">Quads</span>
+                    <span style="font-size: 10px; color: var(--text-muted)"
+                      >Machine • Compound</span
+                    >
+                  </div>
+                  <div class="card-title">3. Hack Squat</div>
+                </div>
+                <span class="badge badge-success">3 Sets</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  font-size: 12px;
+                  color: var(--text-secondary);
+                  background: var(--bg-device);
+                  padding: 8px 10px;
+                  border-radius: 8px;
+                "
+              >
+                <span
+                  >Prescription:
+                  <strong style="color: var(--text-primary)"
+                    >315 lbs × 10 reps</strong
+                  ></span
+                >
+                <span style="color: #c084fc; font-weight: 700">@ 1 RIR</span>
+              </div>
+            </div>
+
+            <!-- Exercise 4 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-maintain">Calves</span>
+                    <span style="font-size: 10px; color: var(--text-muted)"
+                      >Machine • Isolation</span
+                    >
+                  </div>
+                  <div class="card-title">4. Standing Calf Raise</div>
+                </div>
+                <span class="badge badge-maintain">2 Sets</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  font-size: 12px;
+                  color: var(--text-secondary);
+                  background: var(--bg-device);
+                  padding: 8px 10px;
+                  border-radius: 8px;
+                "
+              >
+                <span
+                  >Prescription:
+                  <strong style="color: var(--text-primary)"
+                    >160 lbs × 16 reps</strong
+                  ></span
+                >
+                <span style="color: #c084fc; font-weight: 700">@ 1 RIR</span>
+              </div>
+            </div>
+
+            <button class="btn-primary" style="margin-top: auto">
+              <span>▶ START WORKOUT SESSION</span>
+            </button>
+          </div>
+
+          <nav class="tab-bar">
+            <div class="tab-item active">
+              <span class="tab-icon">⚡</span><span>Today</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
+        </div>
+      </article>
+
+      <!-- ================================================================= -->
+      <!-- SCREEN 2: ACTIVE WORKOUT LOGGER (JEF-7)                           -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-7" id="screen-2">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>2. Active Workout Logger</h2>
+            <span>/workout/[sessionId].tsx</span>
+          </div>
+          <span class="linear-badge">JEF-7</span>
+        </div>
+
+        <div class="phone-frame" id="frame-screen-2">
+          <div class="status-bar">
+            <span>9:58</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>96%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">Day 2: Lower Body A</div>
+              <div class="app-header-sub">
+                Elapsed: 17:42 • Rest Timer: 01:15
+              </div>
+            </div>
+            <button
+              class="btn-secondary"
+              style="
+                background: var(--status-success-bg);
+                color: #34d399;
+                border-color: rgba(16, 185, 129, 0.4);
+              "
+            >
+              Finish
+            </button>
+          </div>
+
+          <div class="phone-body">
+            <!-- Exercise 1 Active Card -->
+            <div class="card" style="border-color: var(--brand-primary-border)">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-emphasize">Quads • Emphasize</span>
+                    <span class="badge badge-rir">Target: 1 RIR</span>
+                  </div>
+                  <div class="card-title">High Bar Back Squat</div>
+                  <div class="card-subtitle">
+                    Barbell • Min step: 5 lbs • Rep range: 6–10
+                  </div>
+                </div>
+                <button class="btn-secondary" style="padding: 4px 8px">
+                  •••
+                </button>
+              </div>
+
+              <!-- Soreness Status Strip -->
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  background: var(--bg-device);
+                  padding: 6px 10px;
+                  border-radius: 7px;
+                  font-size: 11px;
+                "
+              >
+                <span style="color: var(--text-secondary)"
+                  >Pre-Workout Soreness:</span
+                >
+                <span style="color: #34d399; font-weight: 600"
+                  >✓ Healed just on time</span
+                >
+              </div>
+
+              <!-- Set Table -->
+              <table class="set-table">
+                <thead>
+                  <tr>
+                    <th>Set</th>
+                    <th>Last Wk</th>
+                    <th>Lbs</th>
+                    <th>Reps</th>
+                    <th>RIR</th>
+                    <th>✓</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="set-row completed">
+                    <td class="set-num">1</td>
+                    <td class="set-prev">220 × 8</td>
+                    <td>
+                      <input
+                        class="set-input"
+                        type="text"
+                        value="225"
+                        readonly
+                      />
+                    </td>
+                    <td>
+                      <input class="set-input" type="text" value="8" readonly />
+                    </td>
+                    <td style="font-family: var(--font-mono); color: #c084fc">
+                      1
+                    </td>
+                    <td>
+                      <span
+                        class="set-check checked"
+                        onclick="this.classList.toggle('checked')"
+                        >✓</span
+                      >
+                    </td>
+                  </tr>
+                  <tr class="set-row completed">
+                    <td class="set-num">2</td>
+                    <td class="set-prev">220 × 8</td>
+                    <td>
+                      <input
+                        class="set-input"
+                        type="text"
+                        value="225"
+                        readonly
+                      />
+                    </td>
+                    <td>
+                      <input class="set-input" type="text" value="8" readonly />
+                    </td>
+                    <td style="font-family: var(--font-mono); color: #c084fc">
+                      1
+                    </td>
+                    <td>
+                      <span
+                        class="set-check checked"
+                        onclick="this.classList.toggle('checked')"
+                        >✓</span
+                      >
+                    </td>
+                  </tr>
+                  <tr class="set-row">
+                    <td class="set-num">3</td>
+                    <td class="set-prev">220 × 7</td>
+                    <td>
+                      <input
+                        class="set-input"
+                        type="text"
+                        value="225"
+                        readonly
+                      />
+                    </td>
+                    <td>
+                      <input class="set-input" type="text" value="7" readonly />
+                    </td>
+                    <td style="font-family: var(--font-mono); color: #c084fc">
+                      1
+                    </td>
+                    <td>
+                      <span
+                        class="set-check"
+                        onclick="this.classList.toggle('checked')"
+                        >✓</span
+                      >
+                    </td>
+                  </tr>
+                  <tr class="set-row">
+                    <td class="set-num">
+                      4 <span style="font-size: 9px; color: #34d399">+1</span>
+                    </td>
+                    <td class="set-prev">Added</td>
+                    <td>
+                      <input
+                        class="set-input"
+                        type="text"
+                        value="225"
+                        readonly
+                      />
+                    </td>
+                    <td>
+                      <input class="set-input" type="text" value="7" readonly />
+                    </td>
+                    <td style="font-family: var(--font-mono); color: #c084fc">
+                      1
+                    </td>
+                    <td>
+                      <span
+                        class="set-check"
+                        onclick="this.classList.toggle('checked')"
+                        >✓</span
+                      >
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div style="display: flex; gap: 8px; margin-top: 4px">
+                <button class="btn-secondary" style="flex: 1">+ Add Set</button>
+                <button class="btn-secondary" style="flex: 1">
+                  ⇄ Swap Exercise
+                </button>
+              </div>
+            </div>
+
+            <!-- Exercise 2 Queued Card -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      margin-bottom: 3px;
+                    "
+                  >
+                    <span class="badge badge-grow">Hamstrings • Grow</span>
+                    <span class="badge badge-rir">Target: 1 RIR</span>
+                  </div>
+                  <div class="card-title">Seated Leg Curl (Machine)</div>
+                  <div class="card-subtitle">
+                    Last week: 130 lbs × 11, 11, 10 (+1 rep progression)
+                  </div>
+                </div>
+              </div>
+              <div
+                style="
+                  font-size: 11px;
+                  color: var(--text-secondary);
+                  background: var(--bg-device);
+                  padding: 8px 10px;
+                  border-radius: 7px;
+                "
+              >
+                Up next: <strong>3 sets × 130 lbs × 12 reps</strong> (Weight
+                jump to 140 lbs &gt; 5%, engine prescribed +1 rep/set)
+              </div>
+            </div>
+          </div>
+
+          <nav class="tab-bar">
+            <div class="tab-item active">
+              <span class="tab-icon">⚡</span><span>Today</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
+        </div>
+      </article>
+
+      <!-- ================================================================= -->
+      <!-- SCREEN 3: BIOFEEDBACK & AUTOREGULATION SHEETS (JEF-8)             -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-8" id="screen-3">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>3. Biofeedback Autoregulation Sheets</h2>
+            <span>Pre-Soreness &amp; Post-Exercise Drawers</span>
+          </div>
+          <span class="linear-badge">JEF-8</span>
+        </div>
+
+        <div class="phone-frame" id="frame-screen-3">
+          <div class="status-bar">
+            <span>10:12</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>94%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">High Bar Back Squat</div>
+              <div class="app-header-sub">
+                4 / 4 Sets Completed • Capturing Biofeedback
+              </div>
+            </div>
+            <span class="badge badge-success">Done</span>
+          </div>
+
+          <div class="sheet-backdrop">
+            <!-- Top compact card showing 3A Pre-Workout Soreness check -->
+            <div style="padding: 10px 14px">
+              <div
+                class="card"
+                style="
+                  background: rgba(23, 28, 38, 0.95);
+                  border-color: var(--border-focus);
+                "
+              >
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                  "
+                >
+                  <span
+                    style="font-size: 11px; font-weight: 700; color: #60a5fa"
+                    >3A. PRE-EXERCISE SORENESS CHECK</span
+                  >
+                  <span class="badge badge-grow">Hamstrings</span>
+                </div>
+                <div
+                  style="
+                    font-size: 12px;
+                    color: var(--text-primary);
+                    font-weight: 600;
+                  "
+                >
+                  How did Hamstrings recover from Day 4 (RDL)?
+                </div>
+                <div class="rating-pill-group cols-4">
+                  <div class="rating-pill">1. None</div>
+                  <div class="rating-pill selected">2. Early</div>
+                  <div class="rating-pill">3. On Time</div>
+                  <div class="rating-pill">4. Sore!</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Sheet 3B: Post-Exercise Stimulus & Fatigue -->
+            <div class="bottom-sheet">
+              <div class="sheet-handle"></div>
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <div>
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      color: #ff7976;
+                      text-transform: uppercase;
+                    "
+                  >
+                    3B. Post-Exercise Biofeedback
+                  </div>
+                  <div style="font-size: 15px; font-weight: 700">
+                    High Bar Back Squat (Quads)
+                  </div>
+                </div>
+                <span class="badge badge-emphasize">Emphasize</span>
+              </div>
+
+              <!-- 1. Joint Pain -->
               <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-emphasize">Quads • Emphasize</span>
-                  <span class="badge badge-rir">Target: 1 RIR</span>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    margin-bottom: 5px;
+                  "
+                >
+                  <span style="font-weight: 700; color: var(--text-secondary)"
+                    >1. JOINT PAIN / DISCOMFORT</span
+                  >
+                  <span style="color: var(--text-muted)">Safety Gate</span>
                 </div>
-                <div class="card-title">High Bar Back Squat</div>
-                <div class="card-subtitle">Barbell • Min step: 5 lbs • Rep range: 6–10</div>
+                <div class="rating-pill-group">
+                  <div class="rating-pill selected">0 • No Pain</div>
+                  <div class="rating-pill">1 • Mild</div>
+                  <div class="rating-pill">2 • Severe ⚠</div>
+                </div>
               </div>
-              <button class="btn-secondary" style="padding:4px 8px;">•••</button>
-            </div>
 
-            <!-- Soreness Status Strip -->
-            <div style="display:flex;justify-content:space-between;align-items:center;background:var(--bg-device);padding:6px 10px;border-radius:7px;font-size:11px;">
-              <span style="color:var(--text-secondary);">Pre-Workout Soreness:</span>
-              <span style="color:#34d399;font-weight:600;">✓ Healed just on time</span>
-            </div>
-
-            <!-- Set Table -->
-            <table class="set-table">
-              <thead>
-                <tr>
-                  <th>Set</th>
-                  <th>Last Wk</th>
-                  <th>Lbs</th>
-                  <th>Reps</th>
-                  <th>RIR</th>
-                  <th>✓</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="set-row completed">
-                  <td class="set-num">1</td>
-                  <td class="set-prev">220 × 8</td>
-                  <td><input class="set-input" type="text" value="225" readonly /></td>
-                  <td><input class="set-input" type="text" value="8" readonly /></td>
-                  <td style="font-family:var(--font-mono);color:#c084fc;">1</td>
-                  <td><span class="set-check checked" onclick="this.classList.toggle('checked')">✓</span></td>
-                </tr>
-                <tr class="set-row completed">
-                  <td class="set-num">2</td>
-                  <td class="set-prev">220 × 8</td>
-                  <td><input class="set-input" type="text" value="225" readonly /></td>
-                  <td><input class="set-input" type="text" value="8" readonly /></td>
-                  <td style="font-family:var(--font-mono);color:#c084fc;">1</td>
-                  <td><span class="set-check checked" onclick="this.classList.toggle('checked')">✓</span></td>
-                </tr>
-                <tr class="set-row">
-                  <td class="set-num">3</td>
-                  <td class="set-prev">220 × 7</td>
-                  <td><input class="set-input" type="text" value="225" readonly /></td>
-                  <td><input class="set-input" type="text" value="7" readonly /></td>
-                  <td style="font-family:var(--font-mono);color:#c084fc;">1</td>
-                  <td><span class="set-check" onclick="this.classList.toggle('checked')">✓</span></td>
-                </tr>
-                <tr class="set-row">
-                  <td class="set-num">4 <span style="font-size:9px;color:#34d399;">+1</span></td>
-                  <td class="set-prev">Added</td>
-                  <td><input class="set-input" type="text" value="225" readonly /></td>
-                  <td><input class="set-input" type="text" value="7" readonly /></td>
-                  <td style="font-family:var(--font-mono);color:#c084fc;">1</td>
-                  <td><span class="set-check" onclick="this.classList.toggle('checked')">✓</span></td>
-                </tr>
-              </tbody>
-            </table>
-
-            <div style="display:flex;gap:8px;margin-top:4px;">
-              <button class="btn-secondary" style="flex:1;">+ Add Set</button>
-              <button class="btn-secondary" style="flex:1;">⇄ Swap Exercise</button>
-            </div>
-          </div>
-
-          <!-- Exercise 2 Queued Card -->
-          <div class="card">
-            <div class="card-header">
+              <!-- 2. Muscle Pump -->
               <div>
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                  <span class="badge badge-grow">Hamstrings • Grow</span>
-                  <span class="badge badge-rir">Target: 1 RIR</span>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    margin-bottom: 5px;
+                  "
+                >
+                  <span style="font-weight: 700; color: var(--text-secondary)"
+                    >2. QUADS PUMP (CELL SWELLING)</span
+                  >
+                  <span style="color: var(--text-muted)">Acute Stimulus</span>
                 </div>
-                <div class="card-title">Seated Leg Curl (Machine)</div>
-                <div class="card-subtitle">Last week: 130 lbs × 11, 11, 10 (+1 rep progression)</div>
+                <div class="rating-pill-group">
+                  <div class="rating-pill">1 • Low</div>
+                  <div class="rating-pill selected">2 • Moderate</div>
+                  <div class="rating-pill">3 • Amazing</div>
+                </div>
               </div>
-            </div>
-            <div style="font-size:11px;color:var(--text-secondary);background:var(--bg-device);padding:8px 10px;border-radius:7px;">
-              Up next: <strong>3 sets × 130 lbs × 12 reps</strong> (Weight jump to 140 lbs &gt; 5%, engine prescribed +1 rep/set)
-            </div>
-          </div>
-        </div>
 
-        <nav class="tab-bar">
-          <div class="tab-item active"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
-      </div>
-    </article>
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 3: BIOFEEDBACK & AUTOREGULATION SHEETS (JEF-8)             -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-8" id="screen-3">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>3. Biofeedback Autoregulation Sheets</h2>
-          <span>Pre-Soreness &amp; Post-Exercise Drawers</span>
-        </div>
-        <span class="linear-badge">JEF-8</span>
-      </div>
-
-      <div class="phone-frame" id="frame-screen-3">
-        <div class="status-bar">
-          <span>10:12</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>94%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">High Bar Back Squat</div>
-            <div class="app-header-sub">4 / 4 Sets Completed • Capturing Biofeedback</div>
-          </div>
-          <span class="badge badge-success">Done</span>
-        </div>
-
-        <div class="sheet-backdrop">
-          <!-- Top compact card showing 3A Pre-Workout Soreness check -->
-          <div style="padding:10px 14px;">
-            <div class="card" style="background:rgba(23,28,38,0.95);border-color:var(--border-focus);">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:11px;font-weight:700;color:#60a5fa;">3A. PRE-EXERCISE SORENESS CHECK</span>
-                <span class="badge badge-grow">Hamstrings</span>
-              </div>
-              <div style="font-size:12px;color:var(--text-primary);font-weight:600;">
-                How did Hamstrings recover from Day 4 (RDL)?
-              </div>
-              <div class="rating-pill-group cols-4">
-                <div class="rating-pill">1. None</div>
-                <div class="rating-pill selected">2. Early</div>
-                <div class="rating-pill">3. On Time</div>
-                <div class="rating-pill">4. Sore!</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Sheet 3B: Post-Exercise Stimulus & Fatigue -->
-          <div class="bottom-sheet">
-            <div class="sheet-handle"></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <!-- 3. Workload / Disruption -->
               <div>
-                <div style="font-size:11px;font-weight:700;color:#ff7976;text-transform:uppercase;">3B. Post-Exercise Biofeedback</div>
-                <div style="font-size:15px;font-weight:700;">High Bar Back Squat (Quads)</div>
-              </div>
-              <span class="badge badge-emphasize">Emphasize</span>
-            </div>
-
-            <!-- 1. Joint Pain -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:5px;">
-                <span style="font-weight:700;color:var(--text-secondary);">1. JOINT PAIN / DISCOMFORT</span>
-                <span style="color:var(--text-muted);">Safety Gate</span>
-              </div>
-              <div class="rating-pill-group">
-                <div class="rating-pill selected">0 • No Pain</div>
-                <div class="rating-pill">1 • Mild</div>
-                <div class="rating-pill">2 • Severe ⚠</div>
-              </div>
-            </div>
-
-            <!-- 2. Muscle Pump -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:5px;">
-                <span style="font-weight:700;color:var(--text-secondary);">2. QUADS PUMP (CELL SWELLING)</span>
-                <span style="color:var(--text-muted);">Acute Stimulus</span>
-              </div>
-              <div class="rating-pill-group">
-                <div class="rating-pill">1 • Low</div>
-                <div class="rating-pill selected">2 • Moderate</div>
-                <div class="rating-pill">3 • Amazing</div>
-              </div>
-            </div>
-
-            <!-- 3. Workload / Disruption -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:5px;">
-                <span style="font-weight:700;color:var(--text-secondary);">3. WORKLOAD / DISRUPTION</span>
-                <span style="color:var(--text-muted);">Fatigue Cost</span>
-              </div>
-              <div class="rating-pill-group cols-4">
-                <div class="rating-pill">1 • Easy</div>
-                <div class="rating-pill selected">2 • Good</div>
-                <div class="rating-pill">3 • Limits</div>
-                <div class="rating-pill">4 • Too Much</div>
-              </div>
-            </div>
-
-            <!-- Live Engine Preview -->
-            <div style="background:var(--bg-device);border:1px solid rgba(16,185,129,0.35);border-radius:8px;padding:8px 10px;font-size:11px;display:flex;justify-content:space-between;align-items:center;">
-              <span style="color:var(--text-secondary);">Engine Forecast (Week 4):</span>
-              <span style="color:#34d399;font-weight:700;">+1 Set (5 Sets) • 230 lbs × 8 @ 0 RIR</span>
-            </div>
-
-            <button class="btn-primary">SAVE BIOFEEDBACK &amp; NEXT EXERCISE</button>
-          </div>
-        </div>
-      </div>
-    </article>
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 4: MESO BUILDER WIZARD (JEF-6)                             -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-6" id="screen-4">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>4. Meso Builder Wizard</h2>
-          <span>/meso/new.tsx (Priorities &amp; Auto-Fill)</span>
-        </div>
-        <span class="linear-badge">JEF-6</span>
-      </div>
-
-      <div class="phone-frame" id="frame-screen-4">
-        <div class="status-bar">
-          <span>9:41</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>100%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Meso Builder</div>
-            <div class="app-header-sub">Step 2 of 3 • Muscle Priorities &amp; Slots</div>
-          </div>
-          <span class="badge badge-rir">4 Days • 5 Wks</span>
-        </div>
-
-        <div class="phone-body">
-          <!-- Recovery Budget Meter -->
-          <div class="card" style="background:var(--bg-surface-elevated);">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-              <span style="font-weight:700;">Systemic Recovery Budget</span>
-              <span style="font-family:var(--font-mono);color:#34d399;font-weight:700;">18 / 22 pts</span>
-            </div>
-            <div class="landmark-track">
-              <div class="landmark-fill" style="width:82%;"></div>
-            </div>
-            <div style="font-size:10px;color:var(--text-secondary);">
-              3 muscles on <strong>Emphasize</strong> (MEV&rarr;MRV), 3 on <strong>Grow</strong>, 2 on <strong>Maintain</strong>.
-            </div>
-          </div>
-
-          <!-- Muscle Priority Selector List -->
-          <div class="card" style="gap:10px;">
-            <div style="font-size:11px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;">
-              Assign Progression Track Per Muscle
-            </div>
-
-            <!-- Chest -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;">
-                <span>Chest</span>
-                <span style="font-size:10px;color:#ff7976;">10 &rarr; 18 sets/wk</span>
-              </div>
-              <div class="segmented-row">
-                <div class="seg-option">Maintain (1)</div>
-                <div class="seg-option">Grow (2)</div>
-                <div class="seg-option active-emphasize">Emphasize (3)</div>
-              </div>
-            </div>
-
-            <!-- Quads -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;">
-                <span>Quads</span>
-                <span style="font-size:10px;color:#ff7976;">8 &rarr; 16 sets/wk</span>
-              </div>
-              <div class="segmented-row">
-                <div class="seg-option">Maintain (1)</div>
-                <div class="seg-option">Grow (2)</div>
-                <div class="seg-option active-emphasize">Emphasize (3)</div>
-              </div>
-            </div>
-
-            <!-- Back -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;">
-                <span>Back (Lats &amp; Upper)</span>
-                <span style="font-size:10px;color:#60a5fa;">10 &rarr; 13 sets/wk</span>
-              </div>
-              <div class="segmented-row">
-                <div class="seg-option">Maintain (1)</div>
-                <div class="seg-option active-grow">Grow (2)</div>
-                <div class="seg-option">Emphasize (3)</div>
-              </div>
-            </div>
-
-            <!-- Side Delts -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;">
-                <span>Side Delts</span>
-                <span style="font-size:10px;color:#ff7976;">10 &rarr; 20 sets/wk</span>
-              </div>
-              <div class="segmented-row">
-                <div class="seg-option">Maintain (1)</div>
-                <div class="seg-option">Grow (2)</div>
-                <div class="seg-option active-emphasize">Emphasize (3)</div>
-              </div>
-            </div>
-
-            <!-- Biceps & Triceps -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px;">
-                <span>Biceps &amp; Triceps</span>
-                <span style="font-size:10px;color:#94a3b8;">6 sets/wk (MV)</span>
-              </div>
-              <div class="segmented-row">
-                <div class="seg-option active-maintain">Maintain (1)</div>
-                <div class="seg-option">Grow (2)</div>
-                <div class="seg-option">Emphasize (3)</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Auto-Recommend Exercise Preview -->
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:12px;font-weight:700;">Day 1 Slot Preview</span>
-              <button class="btn-secondary" style="color:#fbbf24;border-color:rgba(245,158,11,0.4);">⚡ Auto-Fill Equipment</button>
-            </div>
-            <div style="font-size:11px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;">
-              <div>• <strong>Chest (Compound):</strong> Incline Dumbbell Press (3 sets)</div>
-              <div>• <strong>Chest (Isolation):</strong> Cable Chest Flye (2 sets)</div>
-              <div>• <strong>Back (Vertical):</strong> Neutral Grip Lat Pulldown (3 sets)</div>
-              <div>• <strong>Side Delts:</strong> Cable Lateral Raise (3 sets)</div>
-            </div>
-          </div>
-
-          <button class="btn-primary" style="margin-top:auto;">CREATE 5-WEEK MESOCYCLE</button>
-        </div>
-
-        <nav class="tab-bar">
-          <div class="tab-item"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item active"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
-      </div>
-    </article>
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 5: MESOCYCLE CALENDAR MATRIX (JEF-6)                       -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-6" id="screen-5">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>5. Mesocycle Calendar Matrix</h2>
-          <span>/meso/[mesoId].tsx</span>
-        </div>
-        <span class="linear-badge">JEF-6</span>
-      </div>
-
-      <div class="phone-frame" id="frame-screen-5">
-        <div class="status-bar">
-          <span>9:41</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>100%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Upper / Lower Block #2</div>
-            <div class="app-header-sub">5 Weeks • 4 Days/Wk • lbs</div>
-          </div>
-          <button class="btn-secondary">+ New Meso</button>
-        </div>
-
-        <div class="phone-body">
-          <!-- Weeks x Days Matrix Card -->
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-size:12px;font-weight:700;">Microcycle Schedule &amp; RIR Ramp</span>
-              <span class="badge badge-success">45% Complete</span>
-            </div>
-
-            <div class="matrix-grid">
-              <div></div>
-              <div class="matrix-header">W1<br/><span style="color:#c084fc;">3 RIR</span></div>
-              <div class="matrix-header">W2<br/><span style="color:#c084fc;">2 RIR</span></div>
-              <div class="matrix-header">W3<br/><span style="color:#c084fc;">1 RIR</span></div>
-              <div class="matrix-header">W4<br/><span style="color:#c084fc;">0 RIR</span></div>
-              <div class="matrix-header">W5<br/><span style="color:#94a3b8;">DLD</span></div>
-
-              <!-- Day 1 -->
-              <div class="matrix-day-label">Day 1<br/><span style="font-size:9px;color:var(--text-muted);">Upper A</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">11s</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">13s</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">14s</span></div>
-              <div class="matrix-cell">15s</div>
-              <div class="matrix-cell deload">7s</div>
-
-              <!-- Day 2 -->
-              <div class="matrix-day-label">Day 2<br/><span style="font-size:9px;color:var(--text-muted);">Lower A</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">10s</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">11s</span></div>
-              <div class="matrix-cell active-day">NEXT<span style="font-size:8px;">12s</span></div>
-              <div class="matrix-cell">13s</div>
-              <div class="matrix-cell deload">6s</div>
-
-              <!-- Day 3 -->
-              <div class="matrix-day-label">Day 3<br/><span style="font-size:9px;color:var(--text-muted);">Upper B</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">11s</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">12s</span></div>
-              <div class="matrix-cell">14s</div>
-              <div class="matrix-cell">15s</div>
-              <div class="matrix-cell deload">7s</div>
-
-              <!-- Day 4 -->
-              <div class="matrix-day-label">Day 4<br/><span style="font-size:9px;color:var(--text-muted);">Lower B</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">10s</span></div>
-              <div class="matrix-cell done">✓<span style="font-size:8px;">11s</span></div>
-              <div class="matrix-cell">12s</div>
-              <div class="matrix-cell">13s</div>
-              <div class="matrix-cell deload">6s</div>
-            </div>
-          </div>
-
-          <!-- Autoregulated Set Scaling Log -->
-          <div class="card">
-            <div style="font-size:12px;font-weight:700;">Week 3 Autoregulation Adjustments</div>
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <span style="font-weight:600;">Chest</span>
-                  <span class="badge badge-emphasize" style="margin-left:6px;">Emphasize</span>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    margin-bottom: 5px;
+                  "
+                >
+                  <span style="font-weight: 700; color: var(--text-secondary)"
+                    >3. WORKLOAD / DISRUPTION</span
+                  >
+                  <span style="color: var(--text-muted)">Fatigue Cost</span>
                 </div>
-                <span style="font-family:var(--font-mono);color:#34d399;">10 &rarr; 14 sets (+4)</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <span style="font-weight:600;">Quads</span>
-                  <span class="badge badge-emphasize" style="margin-left:6px;">Emphasize</span>
+                <div class="rating-pill-group cols-4">
+                  <div class="rating-pill">1 • Easy</div>
+                  <div class="rating-pill selected">2 • Good</div>
+                  <div class="rating-pill">3 • Limits</div>
+                  <div class="rating-pill">4 • Too Much</div>
                 </div>
-                <span style="font-family:var(--font-mono);color:#34d399;">8 &rarr; 11 sets (+3)</span>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <span style="font-weight:600;">Back</span>
-                  <span class="badge badge-grow" style="margin-left:6px;">Grow</span>
-                </div>
-                <span style="font-family:var(--font-mono);color:#60a5fa;">10 &rarr; 11 sets (+1)</span>
+
+              <!-- Live Engine Preview -->
+              <div
+                style="
+                  background: var(--bg-device);
+                  border: 1px solid rgba(16, 185, 129, 0.35);
+                  border-radius: 8px;
+                  padding: 8px 10px;
+                  font-size: 11px;
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <span style="color: var(--text-secondary)"
+                  >Engine Forecast (Week 4):</span
+                >
+                <span style="color: #34d399; font-weight: 700"
+                  >+1 Set (5 Sets) • 230 lbs × 8 @ 0 RIR</span
+                >
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <span style="font-weight:600;">Biceps / Triceps</span>
-                  <span class="badge badge-maintain" style="margin-left:6px;">Maintain</span>
+
+              <button class="btn-primary">
+                SAVE BIOFEEDBACK &amp; NEXT EXERCISE
+              </button>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ================================================================= -->
+      <!-- SCREEN 4: MESO BUILDER WIZARD (JEF-6)                             -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-6" id="screen-4">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>4. Meso Builder Wizard</h2>
+            <span>/meso/new.tsx (Priorities &amp; Auto-Fill)</span>
+          </div>
+          <span class="linear-badge">JEF-6</span>
+        </div>
+
+        <div class="phone-frame" id="frame-screen-4">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>100%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">Meso Builder</div>
+              <div class="app-header-sub">
+                Step 2 of 3 • Muscle Priorities &amp; Slots
+              </div>
+            </div>
+            <span class="badge badge-rir">4 Days • 5 Wks</span>
+          </div>
+
+          <div class="phone-body">
+            <!-- Recovery Budget Meter -->
+            <div class="card" style="background: var(--bg-surface-elevated)">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  font-size: 12px;
+                "
+              >
+                <span style="font-weight: 700">Systemic Recovery Budget</span>
+                <span
+                  style="
+                    font-family: var(--font-mono);
+                    color: #34d399;
+                    font-weight: 700;
+                  "
+                  >18 / 22 pts</span
+                >
+              </div>
+              <div class="landmark-track">
+                <div class="landmark-fill" style="width: 82%"></div>
+              </div>
+              <div style="font-size: 10px; color: var(--text-secondary)">
+                3 muscles on <strong>Emphasize</strong> (MEV&rarr;MRV), 3 on
+                <strong>Grow</strong>, 2 on <strong>Maintain</strong>.
+              </div>
+            </div>
+
+            <!-- Muscle Priority Selector List -->
+            <div class="card" style="gap: 10px">
+              <div
+                style="
+                  font-size: 11px;
+                  font-weight: 700;
+                  color: var(--text-secondary);
+                  text-transform: uppercase;
+                "
+              >
+                Assign Progression Track Per Muscle
+              </div>
+
+              <!-- Chest -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 12px;
+                    font-weight: 600;
+                    margin-bottom: 4px;
+                  "
+                >
+                  <span>Chest</span>
+                  <span style="font-size: 10px; color: #ff7976"
+                    >10 &rarr; 18 sets/wk</span
+                  >
                 </div>
-                <span style="font-family:var(--font-mono);color:var(--text-muted);">6 &rarr; 6 sets (0)</span>
+                <div class="segmented-row">
+                  <div class="seg-option">Maintain (1)</div>
+                  <div class="seg-option">Grow (2)</div>
+                  <div class="seg-option active-emphasize">Emphasize (3)</div>
+                </div>
+              </div>
+
+              <!-- Quads -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 12px;
+                    font-weight: 600;
+                    margin-bottom: 4px;
+                  "
+                >
+                  <span>Quads</span>
+                  <span style="font-size: 10px; color: #ff7976"
+                    >8 &rarr; 16 sets/wk</span
+                  >
+                </div>
+                <div class="segmented-row">
+                  <div class="seg-option">Maintain (1)</div>
+                  <div class="seg-option">Grow (2)</div>
+                  <div class="seg-option active-emphasize">Emphasize (3)</div>
+                </div>
+              </div>
+
+              <!-- Back -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 12px;
+                    font-weight: 600;
+                    margin-bottom: 4px;
+                  "
+                >
+                  <span>Back (Lats &amp; Upper)</span>
+                  <span style="font-size: 10px; color: #60a5fa"
+                    >10 &rarr; 13 sets/wk</span
+                  >
+                </div>
+                <div class="segmented-row">
+                  <div class="seg-option">Maintain (1)</div>
+                  <div class="seg-option active-grow">Grow (2)</div>
+                  <div class="seg-option">Emphasize (3)</div>
+                </div>
+              </div>
+
+              <!-- Side Delts -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 12px;
+                    font-weight: 600;
+                    margin-bottom: 4px;
+                  "
+                >
+                  <span>Side Delts</span>
+                  <span style="font-size: 10px; color: #ff7976"
+                    >10 &rarr; 20 sets/wk</span
+                  >
+                </div>
+                <div class="segmented-row">
+                  <div class="seg-option">Maintain (1)</div>
+                  <div class="seg-option">Grow (2)</div>
+                  <div class="seg-option active-emphasize">Emphasize (3)</div>
+                </div>
+              </div>
+
+              <!-- Biceps & Triceps -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 12px;
+                    font-weight: 600;
+                    margin-bottom: 4px;
+                  "
+                >
+                  <span>Biceps &amp; Triceps</span>
+                  <span style="font-size: 10px; color: #94a3b8"
+                    >6 sets/wk (MV)</span
+                  >
+                </div>
+                <div class="segmented-row">
+                  <div class="seg-option active-maintain">Maintain (1)</div>
+                  <div class="seg-option">Grow (2)</div>
+                  <div class="seg-option">Emphasize (3)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Auto-Recommend Exercise Preview -->
+            <div class="card">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <span style="font-size: 12px; font-weight: 700"
+                  >Day 1 Slot Preview</span
+                >
+                <button
+                  class="btn-secondary"
+                  style="color: #fbbf24; border-color: rgba(245, 158, 11, 0.4)"
+                >
+                  ⚡ Auto-Fill Equipment
+                </button>
+              </div>
+              <div
+                style="
+                  font-size: 11px;
+                  color: var(--text-secondary);
+                  display: flex;
+                  flex-direction: column;
+                  gap: 4px;
+                "
+              >
+                <div>
+                  • <strong>Chest (Compound):</strong> Incline Dumbbell Press (3
+                  sets)
+                </div>
+                <div>
+                  • <strong>Chest (Isolation):</strong> Cable Chest Flye (2
+                  sets)
+                </div>
+                <div>
+                  • <strong>Back (Vertical):</strong> Neutral Grip Lat Pulldown
+                  (3 sets)
+                </div>
+                <div>
+                  • <strong>Side Delts:</strong> Cable Lateral Raise (3 sets)
+                </div>
+              </div>
+            </div>
+
+            <button class="btn-primary" style="margin-top: auto">
+              CREATE 5-WEEK MESOCYCLE
+            </button>
+          </div>
+
+          <nav class="tab-bar">
+            <div class="tab-item">
+              <span class="tab-icon">⚡</span><span>Today</span>
+            </div>
+            <div class="tab-item active">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
+        </div>
+      </article>
+
+      <!-- ================================================================= -->
+      <!-- SCREEN 5: MESOCYCLE CALENDAR MATRIX (JEF-6)                       -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-6" id="screen-5">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>5. Mesocycle Calendar Matrix</h2>
+            <span>/meso/[mesoId].tsx</span>
+          </div>
+          <span class="linear-badge">JEF-6</span>
+        </div>
+
+        <div class="phone-frame" id="frame-screen-5">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>100%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">Upper / Lower Block #2</div>
+              <div class="app-header-sub">5 Weeks • 4 Days/Wk • lbs</div>
+            </div>
+            <button class="btn-secondary">+ New Meso</button>
+          </div>
+
+          <div class="phone-body">
+            <!-- Weeks x Days Matrix Card -->
+            <div class="card">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                  margin-bottom: 4px;
+                "
+              >
+                <span style="font-size: 12px; font-weight: 700"
+                  >Microcycle Schedule &amp; RIR Ramp</span
+                >
+                <span class="badge badge-success">45% Complete</span>
+              </div>
+
+              <div class="matrix-grid">
+                <div></div>
+                <div class="matrix-header">
+                  W1<br /><span style="color: #c084fc">3 RIR</span>
+                </div>
+                <div class="matrix-header">
+                  W2<br /><span style="color: #c084fc">2 RIR</span>
+                </div>
+                <div class="matrix-header">
+                  W3<br /><span style="color: #c084fc">1 RIR</span>
+                </div>
+                <div class="matrix-header">
+                  W4<br /><span style="color: #c084fc">0 RIR</span>
+                </div>
+                <div class="matrix-header">
+                  W5<br /><span style="color: #94a3b8">DLD</span>
+                </div>
+
+                <!-- Day 1 -->
+                <div class="matrix-day-label">
+                  Day 1<br /><span
+                    style="font-size: 9px; color: var(--text-muted)"
+                    >Upper A</span
+                  >
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">11s</span>
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">13s</span>
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">14s</span>
+                </div>
+                <div class="matrix-cell">15s</div>
+                <div class="matrix-cell deload">7s</div>
+
+                <!-- Day 2 -->
+                <div class="matrix-day-label">
+                  Day 2<br /><span
+                    style="font-size: 9px; color: var(--text-muted)"
+                    >Lower A</span
+                  >
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">10s</span>
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">11s</span>
+                </div>
+                <div class="matrix-cell active-day">
+                  NEXT<span style="font-size: 8px">12s</span>
+                </div>
+                <div class="matrix-cell">13s</div>
+                <div class="matrix-cell deload">6s</div>
+
+                <!-- Day 3 -->
+                <div class="matrix-day-label">
+                  Day 3<br /><span
+                    style="font-size: 9px; color: var(--text-muted)"
+                    >Upper B</span
+                  >
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">11s</span>
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">12s</span>
+                </div>
+                <div class="matrix-cell">14s</div>
+                <div class="matrix-cell">15s</div>
+                <div class="matrix-cell deload">7s</div>
+
+                <!-- Day 4 -->
+                <div class="matrix-day-label">
+                  Day 4<br /><span
+                    style="font-size: 9px; color: var(--text-muted)"
+                    >Lower B</span
+                  >
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">10s</span>
+                </div>
+                <div class="matrix-cell done">
+                  ✓<span style="font-size: 8px">11s</span>
+                </div>
+                <div class="matrix-cell">12s</div>
+                <div class="matrix-cell">13s</div>
+                <div class="matrix-cell deload">6s</div>
+              </div>
+            </div>
+
+            <!-- Autoregulated Set Scaling Log -->
+            <div class="card">
+              <div style="font-size: 12px; font-weight: 700">
+                Week 3 Autoregulation Adjustments
+              </div>
+              <div
+                style="
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  font-size: 12px;
+                "
+              >
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                  "
+                >
+                  <div>
+                    <span style="font-weight: 600">Chest</span>
+                    <span class="badge badge-emphasize" style="margin-left: 6px"
+                      >Emphasize</span
+                    >
+                  </div>
+                  <span style="font-family: var(--font-mono); color: #34d399"
+                    >10 &rarr; 14 sets (+4)</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                  "
+                >
+                  <div>
+                    <span style="font-weight: 600">Quads</span>
+                    <span class="badge badge-emphasize" style="margin-left: 6px"
+                      >Emphasize</span
+                    >
+                  </div>
+                  <span style="font-family: var(--font-mono); color: #34d399"
+                    >8 &rarr; 11 sets (+3)</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                  "
+                >
+                  <div>
+                    <span style="font-weight: 600">Back</span>
+                    <span class="badge badge-grow" style="margin-left: 6px"
+                      >Grow</span
+                    >
+                  </div>
+                  <span style="font-family: var(--font-mono); color: #60a5fa"
+                    >10 &rarr; 11 sets (+1)</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                  "
+                >
+                  <div>
+                    <span style="font-weight: 600">Biceps / Triceps</span>
+                    <span class="badge badge-maintain" style="margin-left: 6px"
+                      >Maintain</span
+                    >
+                  </div>
+                  <span
+                    style="
+                      font-family: var(--font-mono);
+                      color: var(--text-muted);
+                    "
+                    >6 &rarr; 6 sets (0)</span
+                  >
+                </div>
+              </div>
+            </div>
+
+            <!-- Deload Info Card -->
+            <div class="card" style="border-style: dashed">
+              <div
+                style="
+                  font-size: 12px;
+                  font-weight: 700;
+                  color: var(--text-secondary);
+                "
+              >
+                Week 5 Automatic Deload Rules
+              </div>
+              <div
+                style="
+                  font-size: 11px;
+                  color: var(--text-muted);
+                  line-height: 1.4;
+                "
+              >
+                Sets drop by 50% across all muscle groups and RIR increases to
+                4+ RIR to dissipate cumulative fatigue before rolling working
+                weights into Block #3.
               </div>
             </div>
           </div>
 
-          <!-- Deload Info Card -->
-          <div class="card" style="border-style:dashed;">
-            <div style="font-size:12px;font-weight:700;color:var(--text-secondary);">Week 5 Automatic Deload Rules</div>
-            <div style="font-size:11px;color:var(--text-muted);line-height:1.4;">
-              Sets drop by 50% across all muscle groups and RIR increases to 4+ RIR to dissipate cumulative fatigue before rolling working weights into Block #3.
+          <nav class="tab-bar">
+            <div class="tab-item">
+              <span class="tab-icon">⚡</span><span>Today</span>
             </div>
-          </div>
-        </div>
-
-        <nav class="tab-bar">
-          <div class="tab-item"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item active"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
-      </div>
-    </article>
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 6: EXERCISE CATALOG & EQUIPMENT PROFILE (JEF-5)            -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-5" id="screen-6">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>6. Exercise Catalog &amp; Equipment</h2>
-          <span>/(tabs)/exercises.tsx</span>
-        </div>
-        <span class="linear-badge">JEF-5</span>
-      </div>
-
-      <div class="phone-frame" id="frame-screen-6">
-        <div class="status-bar">
-          <span>9:41</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>100%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Exercise Catalog</div>
-            <div class="app-header-sub">86 Seeded Exercises • Local SQLite</div>
-          </div>
-          <button class="btn-secondary" style="color:#ff7976;border-color:var(--brand-primary-border);">+ Custom</button>
-        </div>
-
-        <div class="phone-body">
-          <!-- Search Bar -->
-          <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:10px;padding:9px 12px;font-size:12px;color:var(--text-muted);display:flex;justify-content:space-between;">
-            <span>🔍 Search exercises (e.g., Squat, Flye, Curl)...</span>
-            <span style="font-family:var(--font-mono);font-size:10px;">86</span>
-          </div>
-
-          <!-- Available Gym Equipment Toggles -->
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:11px;font-weight:700;color:var(--text-secondary);text-transform:uppercase;">My Gym Equipment Profile</span>
-              <span style="font-size:10px;color:#34d399;">5 / 5 Active</span>
+            <div class="tab-item active">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
             </div>
+            <div class="tab-item">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
+        </div>
+      </article>
+
+      <!-- ================================================================= -->
+      <!-- SCREEN 6: EXERCISE CATALOG & EQUIPMENT PROFILE (JEF-5)            -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-5" id="screen-6">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>6. Exercise Catalog &amp; Equipment</h2>
+            <span>/(tabs)/exercises.tsx</span>
+          </div>
+          <span class="linear-badge">JEF-5</span>
+        </div>
+
+        <div class="phone-frame" id="frame-screen-6">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>100%</span></div>
+          </div>
+
+          <div class="app-header">
+            <div>
+              <div class="app-header-title">Exercise Catalog</div>
+              <div class="app-header-sub">
+                86 Seeded Exercises • Local SQLite
+              </div>
+            </div>
+            <button
+              class="btn-secondary"
+              style="color: #ff7976; border-color: var(--brand-primary-border)"
+            >
+              + Custom
+            </button>
+          </div>
+
+          <div class="phone-body">
+            <!-- Search Bar -->
+            <div
+              style="
+                background: var(--bg-surface);
+                border: 1px solid var(--border-subtle);
+                border-radius: 10px;
+                padding: 9px 12px;
+                font-size: 12px;
+                color: var(--text-muted);
+                display: flex;
+                justify-content: space-between;
+              "
+            >
+              <span>🔍 Search exercises (e.g., Squat, Flye, Curl)...</span>
+              <span style="font-family: var(--font-mono); font-size: 10px"
+                >86</span
+              >
+            </div>
+
+            <!-- Available Gym Equipment Toggles -->
+            <div class="card">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <span
+                  style="
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: var(--text-secondary);
+                    text-transform: uppercase;
+                  "
+                  >My Gym Equipment Profile</span
+                >
+                <span style="font-size: 10px; color: #34d399"
+                  >5 / 5 Active</span
+                >
+              </div>
+              <div class="filter-pills">
+                <span class="filter-pill active">✓ Barbell</span>
+                <span class="filter-pill active">✓ Dumbbell</span>
+                <span class="filter-pill active">✓ Cable</span>
+                <span class="filter-pill active">✓ Machine</span>
+                <span class="filter-pill active">✓ Bodyweight</span>
+              </div>
+            </div>
+
+            <!-- Muscle Filter Pills -->
             <div class="filter-pills">
-              <span class="filter-pill active">✓ Barbell</span>
-              <span class="filter-pill active">✓ Dumbbell</span>
-              <span class="filter-pill active">✓ Cable</span>
-              <span class="filter-pill active">✓ Machine</span>
-              <span class="filter-pill active">✓ Bodyweight</span>
+              <span class="filter-pill active">All Muscles (14)</span>
+              <span class="filter-pill">Chest</span>
+              <span class="filter-pill">Back</span>
+              <span class="filter-pill">Quads</span>
+              <span class="filter-pill">Hamstrings</span>
+              <span class="filter-pill">Side Delts</span>
             </div>
-          </div>
 
-          <!-- Muscle Filter Pills -->
-          <div class="filter-pills">
-            <span class="filter-pill active">All Muscles (14)</span>
-            <span class="filter-pill">Chest</span>
-            <span class="filter-pill">Back</span>
-            <span class="filter-pill">Quads</span>
-            <span class="filter-pill">Hamstrings</span>
-            <span class="filter-pill">Side Delts</span>
-          </div>
-
-          <!-- Catalog Items -->
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">Incline Dumbbell Bench Press</div>
-                <div class="card-subtitle">Chest (Primary) • Front Delts, Triceps</div>
+            <!-- Catalog Items -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Incline Dumbbell Bench Press</div>
+                  <div class="card-subtitle">
+                    Chest (Primary) • Front Delts, Triceps
+                  </div>
+                </div>
+                <span class="badge badge-emphasize">Chest</span>
               </div>
-              <span class="badge badge-emphasize">Chest</span>
+              <div
+                style="
+                  display: flex;
+                  gap: 8px;
+                  font-size: 10px;
+                  font-family: var(--font-mono);
+                  color: var(--text-secondary);
+                "
+              >
+                <span>Equip: Dumbbell</span>•<span>Step: 5 lbs</span>•<span
+                  >Tier: 8–15 reps</span
+                >
+              </div>
             </div>
-            <div style="display:flex;gap:8px;font-size:10px;font-family:var(--font-mono);color:var(--text-secondary);">
-              <span>Equip: Dumbbell</span>•<span>Step: 5 lbs</span>•<span>Tier: 8–15 reps</span>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">High Bar Back Squat</div>
+                  <div class="card-subtitle">
+                    Quads (Primary) • Glutes, Adductors
+                  </div>
+                </div>
+                <span class="badge badge-emphasize">Quads</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 8px;
+                  font-size: 10px;
+                  font-family: var(--font-mono);
+                  color: var(--text-secondary);
+                "
+              >
+                <span>Equip: Barbell</span>•<span>Step: 5 lbs</span>•<span
+                  >Tier: 6–10 reps</span
+                >
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Neutral Grip Lat Pulldown</div>
+                  <div class="card-subtitle">
+                    Back / Lats (Primary) • Biceps, Rear Delts
+                  </div>
+                </div>
+                <span class="badge badge-grow">Back</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 8px;
+                  font-size: 10px;
+                  font-family: var(--font-mono);
+                  color: var(--text-secondary);
+                "
+              >
+                <span>Equip: Cable</span>•<span>Step: 5 lbs</span>•<span
+                  >Tier: 10–15 reps</span
+                >
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Bayesian Cable Lateral Raise</div>
+                  <div class="card-subtitle">Side Delts (Primary) • Traps</div>
+                </div>
+                <span class="badge badge-emphasize">Side Delts</span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 8px;
+                  font-size: 10px;
+                  font-family: var(--font-mono);
+                  color: var(--text-secondary);
+                "
+              >
+                <span>Equip: Cable</span>•<span>Step: 2.5 lbs</span>•<span
+                  >Tier: 12–25 reps</span
+                >
+              </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">High Bar Back Squat</div>
-                <div class="card-subtitle">Quads (Primary) • Glutes, Adductors</div>
-              </div>
-              <span class="badge badge-emphasize">Quads</span>
+          <nav class="tab-bar">
+            <div class="tab-item">
+              <span class="tab-icon">⚡</span><span>Today</span>
             </div>
-            <div style="display:flex;gap:8px;font-size:10px;font-family:var(--font-mono);color:var(--text-secondary);">
-              <span>Equip: Barbell</span>•<span>Step: 5 lbs</span>•<span>Tier: 6–10 reps</span>
+            <div class="tab-item">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
             </div>
-          </div>
+            <div class="tab-item active">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
+        </div>
+      </article>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">Neutral Grip Lat Pulldown</div>
-                <div class="card-subtitle">Back / Lats (Primary) • Biceps, Rear Delts</div>
-              </div>
-              <span class="badge badge-grow">Back</span>
-            </div>
-            <div style="display:flex;gap:8px;font-size:10px;font-family:var(--font-mono);color:var(--text-secondary);">
-              <span>Equip: Cable</span>•<span>Step: 5 lbs</span>•<span>Tier: 10–15 reps</span>
-            </div>
+      <!-- ================================================================= -->
+      <!-- SCREEN 7: VOLUME LANDMARKS & ANALYTICS (JEF-9)                    -->
+      <!-- ================================================================= -->
+      <article class="screen-card" data-slice="JEF-9" id="screen-7">
+        <div class="screen-meta">
+          <div class="screen-meta-title">
+            <h2>7. Volume Landmarks &amp; Analytics</h2>
+            <span>/(tabs)/progress.tsx</span>
           </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">Bayesian Cable Lateral Raise</div>
-                <div class="card-subtitle">Side Delts (Primary) • Traps</div>
-              </div>
-              <span class="badge badge-emphasize">Side Delts</span>
-            </div>
-            <div style="display:flex;gap:8px;font-size:10px;font-family:var(--font-mono);color:var(--text-secondary);">
-              <span>Equip: Cable</span>•<span>Step: 2.5 lbs</span>•<span>Tier: 12–25 reps</span>
-            </div>
-          </div>
+          <span class="linear-badge">JEF-9</span>
         </div>
 
-        <nav class="tab-bar">
-          <div class="tab-item"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item active"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
-      </div>
-    </article>
-
-    <!-- ================================================================= -->
-    <!-- SCREEN 7: VOLUME LANDMARKS & ANALYTICS (JEF-9)                    -->
-    <!-- ================================================================= -->
-    <article class="screen-card" data-slice="JEF-9" id="screen-7">
-      <div class="screen-meta">
-        <div class="screen-meta-title">
-          <h2>7. Volume Landmarks &amp; Analytics</h2>
-          <span>/(tabs)/progress.tsx</span>
-        </div>
-        <span class="linear-badge">JEF-9</span>
-      </div>
-
-      <div class="phone-frame" id="frame-screen-7">
-        <div class="status-bar">
-          <span>9:41</span>
-          <div class="dynamic-island"></div>
-          <div class="status-icons"><span>5G</span><span>100%</span></div>
-        </div>
-
-        <div class="app-header">
-          <div>
-            <div class="app-header-title">Volume &amp; Progression</div>
-            <div class="app-header-sub">Weekly Sets vs. MV / MEV / MAV / MRV</div>
+        <div class="phone-frame" id="frame-screen-7">
+          <div class="status-bar">
+            <span>9:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons"><span>5G</span><span>100%</span></div>
           </div>
-          <span class="badge badge-rir">Week 3</span>
-        </div>
 
-        <div class="phone-body">
-          <!-- Weekly Sets vs Volume Landmarks Card -->
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:12px;font-weight:700;">Weekly Sets vs. Landmarks</span>
-              <span style="font-size:10px;color:var(--text-muted);">Sets / Wk</span>
-            </div>
-
-            <!-- Chest Landmark Bar -->
+          <div class="app-header">
             <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
-                <span>Chest <span style="color:#ff7976;font-size:10px;">(Emphasize)</span></span>
-                <span style="font-family:var(--font-mono);">14 / 18 MRV</span>
-              </div>
-              <div class="landmark-track">
-                <div class="landmark-fill" style="width:78%;"></div>
-              </div>
-              <div class="landmark-markers">
-                <span>MV:6</span><span>MEV:10</span><span>MAV:14</span><span>MRV:18</span>
+              <div class="app-header-title">Volume &amp; Progression</div>
+              <div class="app-header-sub">
+                Weekly Sets vs. MV / MEV / MAV / MRV
               </div>
             </div>
-
-            <!-- Quads Landmark Bar -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
-                <span>Quads <span style="color:#ff7976;font-size:10px;">(Emphasize)</span></span>
-                <span style="font-family:var(--font-mono);">12 / 16 MRV</span>
-              </div>
-              <div class="landmark-track">
-                <div class="landmark-fill" style="width:75%;"></div>
-              </div>
-              <div class="landmark-markers">
-                <span>MV:6</span><span>MEV:8</span><span>MAV:12</span><span>MRV:16</span>
-              </div>
-            </div>
-
-            <!-- Back Landmark Bar -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
-                <span>Back <span style="color:#60a5fa;font-size:10px;">(Grow)</span></span>
-                <span style="font-family:var(--font-mono);">11 / 18 MRV</span>
-              </div>
-              <div class="landmark-track">
-                <div class="landmark-fill" style="width:58%;background:#3b82f6;"></div>
-              </div>
-              <div class="landmark-markers">
-                <span>MV:6</span><span>MEV:10</span><span>MAV:14</span><span>MRV:18</span>
-              </div>
-            </div>
-
-            <!-- Arms Landmark Bar -->
-            <div>
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
-                <span>Biceps &amp; Triceps <span style="color:#94a3b8;font-size:10px;">(Maintain)</span></span>
-                <span style="font-family:var(--font-mono);">6 / 16 MRV</span>
-              </div>
-              <div class="landmark-track">
-                <div class="landmark-fill" style="width:35%;background:#64748b;"></div>
-              </div>
-              <div class="landmark-markers">
-                <span>MV:6</span><span>MEV:8</span><span>MAV:12</span><span>MRV:16</span>
-              </div>
-            </div>
+            <span class="badge badge-rir">Week 3</span>
           </div>
 
-          <!-- Strength & Rep Progression Trend Card -->
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div class="phone-body">
+            <!-- Weekly Sets vs Volume Landmarks Card -->
+            <div class="card">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <span style="font-size: 12px; font-weight: 700"
+                  >Weekly Sets vs. Landmarks</span
+                >
+                <span style="font-size: 10px; color: var(--text-muted)"
+                  >Sets / Wk</span
+                >
+              </div>
+
+              <!-- Chest Landmark Bar -->
               <div>
-                <div class="card-title">High Bar Back Squat</div>
-                <div class="card-subtitle">Estimated 1RM &amp; Working Set Progression</div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                >
+                  <span
+                    >Chest
+                    <span style="color: #ff7976; font-size: 10px"
+                      >(Emphasize)</span
+                    ></span
+                  >
+                  <span style="font-family: var(--font-mono)">14 / 18 MRV</span>
+                </div>
+                <div class="landmark-track">
+                  <div class="landmark-fill" style="width: 78%"></div>
+                </div>
+                <div class="landmark-markers">
+                  <span>MV:6</span><span>MEV:10</span><span>MAV:14</span
+                  ><span>MRV:18</span>
+                </div>
               </div>
-              <span class="badge badge-success">+12 lbs e1RM</span>
+
+              <!-- Quads Landmark Bar -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                >
+                  <span
+                    >Quads
+                    <span style="color: #ff7976; font-size: 10px"
+                      >(Emphasize)</span
+                    ></span
+                  >
+                  <span style="font-family: var(--font-mono)">12 / 16 MRV</span>
+                </div>
+                <div class="landmark-track">
+                  <div class="landmark-fill" style="width: 75%"></div>
+                </div>
+                <div class="landmark-markers">
+                  <span>MV:6</span><span>MEV:8</span><span>MAV:12</span
+                  ><span>MRV:16</span>
+                </div>
+              </div>
+
+              <!-- Back Landmark Bar -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                >
+                  <span
+                    >Back
+                    <span style="color: #60a5fa; font-size: 10px"
+                      >(Grow)</span
+                    ></span
+                  >
+                  <span style="font-family: var(--font-mono)">11 / 18 MRV</span>
+                </div>
+                <div class="landmark-track">
+                  <div
+                    class="landmark-fill"
+                    style="width: 58%; background: #3b82f6"
+                  ></div>
+                </div>
+                <div class="landmark-markers">
+                  <span>MV:6</span><span>MEV:10</span><span>MAV:14</span
+                  ><span>MRV:18</span>
+                </div>
+              </div>
+
+              <!-- Arms Landmark Bar -->
+              <div>
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    font-size: 11px;
+                    font-weight: 600;
+                  "
+                >
+                  <span
+                    >Biceps &amp; Triceps
+                    <span style="color: #94a3b8; font-size: 10px"
+                      >(Maintain)</span
+                    ></span
+                  >
+                  <span style="font-family: var(--font-mono)">6 / 16 MRV</span>
+                </div>
+                <div class="landmark-track">
+                  <div
+                    class="landmark-fill"
+                    style="width: 35%; background: #64748b"
+                  ></div>
+                </div>
+                <div class="landmark-markers">
+                  <span>MV:6</span><span>MEV:8</span><span>MAV:12</span
+                  ><span>MRV:16</span>
+                </div>
+              </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:4px;">
-              <div style="background:var(--bg-device);padding:6px;border-radius:6px;text-align:center;">
-                <div style="font-size:9px;color:var(--text-muted);">WEEK 1</div>
-                <div style="font-size:11px;font-weight:700;font-family:var(--font-mono);">215×8</div>
-                <div style="font-size:9px;color:#c084fc;">3 RIR</div>
+            <!-- Strength & Rep Progression Trend Card -->
+            <div class="card">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <div>
+                  <div class="card-title">High Bar Back Squat</div>
+                  <div class="card-subtitle">
+                    Estimated 1RM &amp; Working Set Progression
+                  </div>
+                </div>
+                <span class="badge badge-success">+12 lbs e1RM</span>
               </div>
-              <div style="background:var(--bg-device);padding:6px;border-radius:6px;text-align:center;">
-                <div style="font-size:9px;color:var(--text-muted);">WEEK 2</div>
-                <div style="font-size:11px;font-weight:700;font-family:var(--font-mono);">220×8</div>
-                <div style="font-size:9px;color:#c084fc;">2 RIR</div>
+
+              <div
+                style="
+                  display: grid;
+                  grid-template-columns: repeat(4, 1fr);
+                  gap: 6px;
+                  margin-top: 4px;
+                "
+              >
+                <div
+                  style="
+                    background: var(--bg-device);
+                    padding: 6px;
+                    border-radius: 6px;
+                    text-align: center;
+                  "
+                >
+                  <div style="font-size: 9px; color: var(--text-muted)">
+                    WEEK 1
+                  </div>
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      font-family: var(--font-mono);
+                    "
+                  >
+                    215×8
+                  </div>
+                  <div style="font-size: 9px; color: #c084fc">3 RIR</div>
+                </div>
+                <div
+                  style="
+                    background: var(--bg-device);
+                    padding: 6px;
+                    border-radius: 6px;
+                    text-align: center;
+                  "
+                >
+                  <div style="font-size: 9px; color: var(--text-muted)">
+                    WEEK 2
+                  </div>
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      font-family: var(--font-mono);
+                    "
+                  >
+                    220×8
+                  </div>
+                  <div style="font-size: 9px; color: #c084fc">2 RIR</div>
+                </div>
+                <div
+                  style="
+                    background: var(--brand-primary-soft);
+                    border: 1px solid var(--brand-primary-border);
+                    padding: 6px;
+                    border-radius: 6px;
+                    text-align: center;
+                  "
+                >
+                  <div style="font-size: 9px; color: #ff8a80">WEEK 3</div>
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      font-family: var(--font-mono);
+                    "
+                  >
+                    225×8
+                  </div>
+                  <div style="font-size: 9px; color: #c084fc">1 RIR</div>
+                </div>
+                <div
+                  style="
+                    background: var(--bg-device);
+                    padding: 6px;
+                    border-radius: 6px;
+                    text-align: center;
+                    opacity: 0.65;
+                  "
+                >
+                  <div style="font-size: 9px; color: var(--text-muted)">
+                    WEEK 4
+                  </div>
+                  <div
+                    style="
+                      font-size: 11px;
+                      font-weight: 700;
+                      font-family: var(--font-mono);
+                    "
+                  >
+                    230×8
+                  </div>
+                  <div style="font-size: 9px; color: #c084fc">0 RIR</div>
+                </div>
               </div>
-              <div style="background:var(--brand-primary-soft);border:1px solid var(--brand-primary-border);padding:6px;border-radius:6px;text-align:center;">
-                <div style="font-size:9px;color:#ff8a80;">WEEK 3</div>
-                <div style="font-size:11px;font-weight:700;font-family:var(--font-mono);">225×8</div>
-                <div style="font-size:9px;color:#c084fc;">1 RIR</div>
+            </div>
+
+            <!-- Mesocycle Rollover Action -->
+            <div
+              class="card"
+              style="
+                background: linear-gradient(
+                  135deg,
+                  rgba(59, 130, 246, 0.16),
+                  rgba(23, 28, 38, 0.95)
+                );
+                border-color: rgba(59, 130, 246, 0.4);
+              "
+            >
+              <div style="font-size: 12px; font-weight: 700; color: #93c5fd">
+                Mesocycle Rollover Carryover Ready
               </div>
-              <div style="background:var(--bg-device);padding:6px;border-radius:6px;text-align:center;opacity:0.65;">
-                <div style="font-size:9px;color:var(--text-muted);">WEEK 4</div>
-                <div style="font-size:11px;font-weight:700;font-family:var(--font-mono);">230×8</div>
-                <div style="font-size:9px;color:#c084fc;">0 RIR</div>
+              <div style="font-size: 11px; color: var(--text-secondary)">
+                Starting Block #3 will automatically carry forward your Week 3
+                working loads adjusted back to 3 RIR.
               </div>
             </div>
           </div>
 
-          <!-- Mesocycle Rollover Action -->
-          <div class="card" style="background:linear-gradient(135deg, rgba(59,130,246,0.16), rgba(23,28,38,0.95));border-color:rgba(59,130,246,0.4);">
-            <div style="font-size:12px;font-weight:700;color:#93c5fd;">Mesocycle Rollover Carryover Ready</div>
-            <div style="font-size:11px;color:var(--text-secondary);">
-              Starting Block #3 will automatically carry forward your Week 3 working loads adjusted back to 3 RIR.
+          <nav class="tab-bar">
+            <div class="tab-item">
+              <span class="tab-icon">⚡</span><span>Today</span>
             </div>
-          </div>
+            <div class="tab-item">
+              <span class="tab-icon">📅</span><span>Mesocycles</span>
+            </div>
+            <div class="tab-item">
+              <span class="tab-icon">🏋️</span><span>Exercises</span>
+            </div>
+            <div class="tab-item active">
+              <span class="tab-icon">📈</span><span>Progress</span>
+            </div>
+          </nav>
         </div>
+      </article>
+    </main>
 
-        <nav class="tab-bar">
-          <div class="tab-item"><span class="tab-icon">⚡</span><span>Today</span></div>
-          <div class="tab-item"><span class="tab-icon">📅</span><span>Mesocycles</span></div>
-          <div class="tab-item"><span class="tab-icon">🏋️</span><span>Exercises</span></div>
-          <div class="tab-item active"><span class="tab-icon">📈</span><span>Progress</span></div>
-        </nav>
-      </div>
-    </article>
+    <script>
+      function filterSlice(sliceId, btn) {
+        document
+          .querySelectorAll('#sliceFilters .slice-chip')
+          .forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
 
-  </main>
-
-  <script>
-    function filterSlice(sliceId, btn) {
-      document.querySelectorAll('#sliceFilters .slice-chip').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      document.querySelectorAll('.screen-card').forEach(card => {
-        if (sliceId === 'all' || card.dataset.slice === sliceId) {
-          card.style.display = 'flex';
-        } else {
-          card.style.display = 'none';
-        }
-      });
-    }
-  </script>
-</body>
+        document.querySelectorAll('.screen-card').forEach((card) => {
+          if (sliceId === 'all' || card.dataset.slice === sliceId) {
+            card.style.display = 'flex';
+          } else {
+            card.style.display = 'none';
+          }
+        });
+      }
+    </script>
+  </body>
 </html>

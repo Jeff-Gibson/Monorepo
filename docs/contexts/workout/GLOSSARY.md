@@ -76,6 +76,7 @@ _Avoid_: Fatigue cap, priority points
 
 **Volume Landmarks**:
 The four weekly direct-set reference thresholds for a **Muscle Group**, used to seed Week 1 starting volume and render analytics reference zones (while actual upper volume progression is governed by the user's **Biofeedback** rather than hard-clamped at static **MRV**):
+
 - **MV** (Maintenance Volume): minimum weekly sets to preserve existing muscle mass (Week 1 baseline for `Maintain` priority).
 - **MEV** (Minimum Effective Volume): minimum weekly sets required to stimulate new hypertrophy (Week 1 baseline for `Grow` and `Emphasize` priorities).
 - **MAV** (Maximum Adaptive Volume): the weekly set reference zone typically producing optimal hypertrophy gains.
@@ -83,6 +84,7 @@ The four weekly direct-set reference thresholds for a **Muscle Group**, used to 
 
 **Biofeedback**:
 Subjective recovery and stimulus ratings captured around training that drive weekly set volume autoregulation:
+
 - **Soreness**: pre-exercise rating (`1–4`) of how a **Muscle Group** recovered since its previous session.
 - **Joint Pain**: post-exercise rating (`0–2`) of articular discomfort experienced during an **Exercise**.
 - **Pump**: post-exercise rating (`1–3`) of local cell swelling and blood flow in the **Primary Muscle Group**.

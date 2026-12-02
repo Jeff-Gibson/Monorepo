@@ -150,7 +150,9 @@ export function createCustomExercise(
   }
 
   if (!MUSCLE_GROUPS.includes(input.primaryMuscleGroup)) {
-    throw new Error(`Invalid Primary Muscle Group: ${input.primaryMuscleGroup}`);
+    throw new Error(
+      `Invalid Primary Muscle Group: ${input.primaryMuscleGroup}`
+    );
   }
 
   if (!EQUIPMENT_TYPES.includes(input.equipmentType)) {

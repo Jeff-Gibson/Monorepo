@@ -28,9 +28,7 @@ function mapRowToEquipmentProfile(row: EquipmentProfileRow): EquipmentProfile {
   };
 }
 
-export class SqliteEquipmentProfileRepository
-  implements EquipmentProfileRepository
-{
+export class SqliteEquipmentProfileRepository implements EquipmentProfileRepository {
   constructor(private readonly db: WorkoutDatabase) {}
 
   async getActiveProfile(): Promise<EquipmentProfile> {
@@ -39,8 +37,7 @@ export class SqliteEquipmentProfileRepository
         'SELECT * FROM equipment_profiles WHERE id = ? AND deleted_at IS NULL'
       )
       .get(DEFAULT_EQUIPMENT_PROFILE_ID) as unknown as
-      | EquipmentProfileRow
-      | undefined;
+      EquipmentProfileRow | undefined;
 
     if (row) {
       return mapRowToEquipmentProfile(row);
