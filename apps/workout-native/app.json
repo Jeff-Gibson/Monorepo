@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Autoregulated Hypertrophy Workout",
+    "slug": "workout-native",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "platforms": ["android", "ios"],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.gibby9720.workoutnative",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0D10",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "6de638fe-e7e8-4a57-9a37-0718c7986b03"
+      }
+    },
+    "owner": "gibby9720",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6de638fe-e7e8-4a57-9a37-0718c7986b03"
+    }
+  }
+}

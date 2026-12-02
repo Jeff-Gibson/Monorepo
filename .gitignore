@@ -16,3 +16,6 @@ node_modules
 playwright-report
 test-results
 tmp
+
+# Expo local state
+.expo/

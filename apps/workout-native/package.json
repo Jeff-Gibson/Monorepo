@@ -1,0 +1,15 @@
+{
+  "name": "@monorepo/workout-native",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "dependencies": {
+    "@monorepo/workout-data-access": "workspace:*",
+    "@monorepo/workout-domain": "workspace:*",
+    "expo": "~58.1.0",
+    "expo-status-bar": "~58.0.5",
+    "expo-updates": "~58.0.23",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  }
+}
