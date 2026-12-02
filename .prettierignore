@@ -3,7 +3,10 @@ dist
 coverage
 
 # Nx cache and workspace artifacts
-.nx
+.nx/cache
+.nx/workspace-data
+.nx/migrate-runs
+.nx/polygraph
 
 # Local SQLite databases
 *.sqlite*

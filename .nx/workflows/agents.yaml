@@ -1,0 +1,23 @@
+launch-templates:
+  linux-medium-js:
+    resource-class: 'docker_linux_amd64/medium'
+    image: 'ubuntu22.04-node20.19-v10'
+    init-steps:
+      - name: Checkout
+        uses: 'nrwl/nx-cloud-workflows/v5/workflow-steps/checkout/main.yaml'
+      - name: Restore Node Modules Cache
+        uses: 'nrwl/nx-cloud-workflows/v5/workflow-steps/cache/main.yaml'
+        inputs:
+          key: 'pnpm-lock.yaml'
+          paths: '~/.local/share/pnpm/store'
+          base-branch: 'main'
+      - name: Install Node
+        uses: 'nrwl/nx-cloud-workflows/v5/workflow-steps/install-node/main.yaml'
+        inputs:
+          node_version: '24'
+      - name: Install pnpm
+        script: 'corepack enable && corepack prepare pnpm@12.25.1 --activate'
+      - name: Install Dependencies
+        script: 'pnpm install --frozen-lockfile'
+      - name: Install Playwright Browsers
+        script: 'pnpm exec playwright install --with-deps chromium'
