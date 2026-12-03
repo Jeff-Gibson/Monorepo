@@ -31,6 +31,7 @@
     },
     "updates": {
       "url": "https://u.expo.dev/6de638fe-e7e8-4a57-9a37-0718c7986b03"
-    }
+    },
+    "plugins": ["expo-sqlite"]
   }
 }

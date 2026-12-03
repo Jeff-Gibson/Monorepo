@@ -5,10 +5,36 @@ import {
   SEEDED_EXERCISES,
 } from '@monorepo/workout-domain';
 
+/**
+ * Minimal sync SQLite surface the repositories actually use. Both bundled
+ * drivers implement it: node:sqlite (web dev harness + tests) and the
+ * on-device expo-sqlite adapter living in apps/workout-native.
+ */
+export interface SqliteStatement {
+  all(...params: unknown[]): unknown[];
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): unknown;
+}
+
+export interface SqliteDriver {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+  close(): void;
+}
+
 export interface WorkoutDatabase {
-  readonly sqlite: DatabaseSync;
+  readonly sqlite: SqliteDriver;
   reset(): Promise<void>;
   close(): Promise<void>;
+}
+
+export function createNodeSqliteDriver(filename: string): SqliteDriver {
+  const sqlite = new DatabaseSync(filename);
+  return {
+    exec: (sql) => sqlite.exec(sql),
+    prepare: (sql) => sqlite.prepare(sql),
+    close: () => sqlite.close(),
+  };
 }
 
 const RESET_TABLES_SQL = `
@@ -111,49 +137,45 @@ const SCHEMA_SQL = `
   );
 `;
 
-function seedDefaultWorkoutCatalog(sqlite: DatabaseSync): void {
-  // Seed default catalog if exercises table is empty
-  const countRow = sqlite
-    .prepare('SELECT COUNT(*) as count FROM exercises')
-    .get() as { count: number } | undefined;
+function seedDefaultWorkoutCatalog(sqlite: SqliteDriver): void {
+  // Idempotent per-row seed: INSERT OR IGNORE on every boot, so app updates can
+  // add catalog Exercises later while existing rows (including soft-deleted
+  // ones) are left untouched.
+  const insertStmt = sqlite.prepare(`
+    INSERT OR IGNORE INTO exercises (
+      id,
+      name,
+      primary_muscle_group,
+      secondary_muscle_groups_json,
+      equipment_type,
+      min_load_increment,
+      is_custom,
+      created_at,
+      updated_at,
+      deleted_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
-  if (!countRow || Number(countRow.count) === 0) {
-    const insertStmt = sqlite.prepare(`
-      INSERT OR IGNORE INTO exercises (
-        id,
-        name,
-        primary_muscle_group,
-        secondary_muscle_groups_json,
-        equipment_type,
-        min_load_increment,
-        is_custom,
-        created_at,
-        updated_at,
-        deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    sqlite.exec('BEGIN TRANSACTION');
-    try {
-      for (const ex of SEEDED_EXERCISES) {
-        insertStmt.run(
-          ex.id,
-          ex.name,
-          ex.primaryMuscleGroup,
-          JSON.stringify(ex.secondaryMuscleGroups),
-          ex.equipmentType,
-          ex.minLoadIncrement,
-          ex.isCustom ? 1 : 0,
-          ex.createdAt,
-          ex.updatedAt,
-          ex.deletedAt
-        );
-      }
-      sqlite.exec('COMMIT');
-    } catch (err) {
-      sqlite.exec('ROLLBACK');
-      throw err;
+  sqlite.exec('BEGIN TRANSACTION');
+  try {
+    for (const ex of SEEDED_EXERCISES) {
+      insertStmt.run(
+        ex.id,
+        ex.name,
+        ex.primaryMuscleGroup,
+        JSON.stringify(ex.secondaryMuscleGroups),
+        ex.equipmentType,
+        ex.minLoadIncrement,
+        ex.isCustom ? 1 : 0,
+        ex.createdAt,
+        ex.updatedAt,
+        ex.deletedAt
+      );
     }
+    sqlite.exec('COMMIT');
+  } catch (err) {
+    sqlite.exec('ROLLBACK');
+    throw err;
   }
 
   // Ensure default EquipmentProfile exists
@@ -195,10 +217,9 @@ export async function resetSqliteWorkoutDatabase(
   seedDefaultWorkoutCatalog(db.sqlite);
 }
 
-export async function createSqliteWorkoutDatabase(
-  filename = ':memory:'
+export async function createSqliteWorkoutDatabaseFromDriver(
+  sqlite: SqliteDriver
 ): Promise<WorkoutDatabase> {
-  const sqlite = new DatabaseSync(filename);
   sqlite.exec(SCHEMA_SQL);
   seedDefaultWorkoutCatalog(sqlite);
 
@@ -211,4 +232,12 @@ export async function createSqliteWorkoutDatabase(
       sqlite.close();
     },
   };
+}
+
+export async function createSqliteWorkoutDatabase(
+  filename = ':memory:'
+): Promise<WorkoutDatabase> {
+  return createSqliteWorkoutDatabaseFromDriver(
+    createNodeSqliteDriver(filename)
+  );
 }

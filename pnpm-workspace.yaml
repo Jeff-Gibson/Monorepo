@@ -4,3 +4,7 @@ packages:
 
 allowBuilds:
   nx: true
+
+permissions:
+  expo-sqlite:
+    skills: true
