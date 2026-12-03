@@ -1,4 +1,8 @@
 import { describe, it, expect } from 'vitest';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import {
   calculateBiofeedbackTrends,
   calculateExerciseProgressionAnalytics,
@@ -13,10 +17,26 @@ import {
 } from '@monorepo/workout-domain';
 import {
   createSqliteWorkoutDatabase,
-  SqliteExerciseRepository,
+  createSqliteWorkoutDatabaseFromDriver,
+  SqliteDriver,
   SqliteEquipmentProfileRepository,
+  SqliteExerciseRepository,
   SqliteMesocycleRepository,
 } from './index';
+import * as core from './core';
+
+// node:sqlite closes connections lazily while finalized-pending statements
+// linger for GC, so directory cleanup on Windows needs a best-effort retry.
+async function removeTempDir(tempDir: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
 
 describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
   it('initializes ExerciseRepository with the 90 seeded Exercises in SQLite and queries by search, Primary Muscle Group, and Equipment Type', async () => {
@@ -993,5 +1013,177 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
       (await profileRepo.getActiveProfile()).availableEquipmentTypes
     ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight']);
     expect(await mesoRepo.findAll()).toEqual([]);
+  });
+});
+
+describe('Seam 2: Boot-Time Catalog Seeding (Idempotent Per-Row)', () => {
+  it('re-inserts missing seeded Exercises on a later boot without duplicating existing rows or resurrecting soft-deleted ones', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'workout-seeding-spec-'));
+    const dbPath = join(tempDir, 'workout-seeding.sqlite');
+
+    try {
+      const firstBoot = await createSqliteWorkoutDatabase(dbPath);
+      const exerciseRepo = new SqliteExerciseRepository(firstBoot);
+      expect((await exerciseRepo.listAll()).length).toBe(90);
+
+      // A user soft-deletes a seeded Exercise: that choice must survive every later boot
+      const softDeleted = await exerciseRepo.softDelete(
+        SEEDED_EXERCISES.find((ex) => ex.name === 'Barbell Bench Press')!.id,
+        '2026-03-11T09:00:00.000Z'
+      );
+      expect(softDeleted?.deletedAt).toBe('2026-03-11T09:00:00.000Z');
+
+      // A seeded row goes missing (interrupted first boot, or an app update adds a catalog Exercise this device never had)
+      const missingExercise = SEEDED_EXERCISES.find(
+        (ex) => ex.name === 'Seated Leg Curl'
+      )!;
+      firstBoot.sqlite.exec(
+        `DELETE FROM exercises WHERE id = '${missingExercise.id}'`
+      );
+
+      await firstBoot.close();
+
+      const secondBoot = await createSqliteWorkoutDatabase(dbPath);
+      const laterRepo = new SqliteExerciseRepository(secondBoot);
+
+      const activeExercises = await laterRepo.listAll();
+      const activeNames = activeExercises.map((ex) => ex.name);
+      expect(activeExercises.length).toBe(89);
+      expect(activeNames).toContain('Seated Leg Curl');
+      expect(activeNames).not.toContain('Barbell Bench Press');
+
+      const includingDeleted = await laterRepo.listAll({
+        includeDeleted: true,
+      });
+      expect(includingDeleted.length).toBe(90);
+      const stillDeleted = includingDeleted.find(
+        (ex) => ex.name === 'Barbell Bench Press'
+      );
+      expect(stillDeleted?.deletedAt).toBe('2026-03-11T09:00:00.000Z');
+
+      await secondBoot.close();
+    } finally {
+      await removeTempDir(tempDir);
+    }
+  });
+
+  it('ensures the default Equipment Profile exists by id on every boot', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'workout-profile-seed-spec-'));
+    const dbPath = join(tempDir, 'workout-profile-seed.sqlite');
+
+    try {
+      const firstBoot = await createSqliteWorkoutDatabase(dbPath);
+      const profileRepo = new SqliteEquipmentProfileRepository(firstBoot);
+
+      const initial = await profileRepo.getActiveProfile();
+      expect(initial.availableEquipmentTypes).toEqual([
+        'Barbell',
+        'Dumbbell',
+        'Machine',
+        'Cable',
+        'Bodyweight',
+      ]);
+
+      await firstBoot.close();
+
+      const secondBoot = await createSqliteWorkoutDatabase(dbPath);
+      const laterProfileRepo = new SqliteEquipmentProfileRepository(secondBoot);
+
+      const ensured = await laterProfileRepo.getActiveProfile();
+      expect(ensured.availableEquipmentTypes).toEqual([
+        'Barbell',
+        'Dumbbell',
+        'Machine',
+        'Cable',
+        'Bodyweight',
+      ]);
+
+      await secondBoot.close();
+    } finally {
+      await removeTempDir(tempDir);
+    }
+  });
+});
+
+describe('Seam 2: Injected SQLite Driver Port (Adapter Swap per ADR 0001/0002)', () => {
+  it('builds the WorkoutDatabase on an injected SQLite driver, seeding the catalog and powering the repositories through it (the contract the on-device expo-sqlite adapter relies on)', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'workout-driver-port-spec-'));
+    const dbPath = join(tempDir, 'injected-driver.sqlite');
+
+    try {
+      // An independent SQLite instance wrapped as a driver, the same way the
+      // on-device expo-sqlite adapter will wrap its native database.
+      const rawSqlite = new DatabaseSync(dbPath);
+      const injectedDriver: SqliteDriver = {
+        exec: (sql) => rawSqlite.exec(sql),
+        prepare: (sql) => rawSqlite.prepare(sql),
+        close: () => rawSqlite.close(),
+      };
+
+      const db = await createSqliteWorkoutDatabaseFromDriver(injectedDriver);
+      const exerciseRepo = new SqliteExerciseRepository(db);
+      const profileRepo = new SqliteEquipmentProfileRepository(db);
+
+      // The schema and seed landed through the injected driver
+      expect((await exerciseRepo.listAll()).length).toBe(90);
+      expect(
+        (await profileRepo.getActiveProfile()).availableEquipmentTypes
+      ).toEqual(['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight']);
+
+      // A custom Exercise written through the injected driver persists
+      const created = await exerciseRepo.createCustom({
+        name: 'Injected Driver Curl',
+        primaryMuscleGroup: 'Biceps',
+        secondaryMuscleGroups: ['Forearms'],
+        equipmentType: 'Machine',
+        minLoadIncrement: 2.5,
+        now: '2026-03-12T08:00:00.000Z',
+      });
+      expect(await exerciseRepo.getById(created.id)).toEqual(created);
+      expect((await exerciseRepo.listAll()).length).toBe(91);
+
+      await db.close();
+    } finally {
+      await removeTempDir(tempDir);
+    }
+  });
+});
+
+describe('Seam 2: Metro-Bundleable Core Entry (node-free by construction)', () => {
+  it('exposes the full driver-injected surface without the node driver and its convenience factory', () => {
+    const coreSurface = core as unknown as Record<string, unknown>;
+
+    // Everything apps/workout-native imports rides on this entry...
+    expect(typeof coreSurface.createSqliteWorkoutDatabaseFromDriver).toBe(
+      'function'
+    );
+    expect(typeof coreSurface.resetSqliteWorkoutDatabase).toBe('function');
+    expect(coreSurface.SqliteExerciseRepository).toBeDefined();
+    expect(coreSurface.SqliteEquipmentProfileRepository).toBeDefined();
+    expect(coreSurface.SqliteMesocycleRepository).toBeDefined();
+
+    // ...and the node:sqlite-backed surface must stay off it: Metro has no
+    // `node:` resolver, which is exactly how the first JEF-17 EAS build
+    // failed bundling.
+    expect(coreSurface.createNodeSqliteDriver).toBeUndefined();
+    expect(coreSurface.createSqliteWorkoutDatabase).toBeUndefined();
+  });
+
+  it('keeps every core-reachable source free of node: imports (only node-sqlite-driver.ts may touch Node built-ins)', () => {
+    const srcDir = import.meta.dirname;
+    const offenders = readdirSync(srcDir)
+      .filter(
+        (file) =>
+          file.endsWith('.ts') &&
+          !file.endsWith('.spec.ts') &&
+          file !== 'node-sqlite-driver.ts'
+      )
+      .filter((file) =>
+        /\bfrom\s+['"]node:|^import\s+['"]node:/m.test(
+          readFileSync(join(srcDir, file), 'utf8')
+        )
+      );
+
+    expect(offenders).toEqual([]);
   });
 });

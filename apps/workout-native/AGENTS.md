@@ -43,6 +43,6 @@ Docs: https://docs.expo.dev/eas/index.md
 ## Workspace notes (this monorepo)
 
 - Package manager is **pnpm**. Prefer `pnpm exec expo <command>` over the `npx` forms above, or use the Nx targets.
-- External dependencies live in the **root** `package.json`; this package declares only workspace deps (`@monorepo/*`). Install from the repo root with `pnpm install`.
+- Expo/React Native dependencies are declared in **this package's** `package.json`, not the root one — root-level hoisting broke Expo's native peer resolution (settled during the JEF-14 foundation). Workspace deps (`@monorepo/*`) resolve via pnpm. Install from the repo root with `pnpm install`.
 - Commands: serve (dev, Expo Go): `pnpm nx run workout-native:serve` · typecheck: `pnpm nx run workout-native:typecheck` · test: `pnpm nx run workout-native:test`.
 - The Expo Router guidance above applies once routing lands (screens arrive in later tickets); the current shell is single-file.

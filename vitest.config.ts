@@ -8,6 +8,10 @@ export default defineConfig({
         import.meta.dirname,
         'packages/workout-domain/src/index.ts'
       ),
+      '@monorepo/workout-data-access/core': path.resolve(
+        import.meta.dirname,
+        'packages/workout-data-access/src/core.ts'
+      ),
       '@monorepo/workout-data-access': path.resolve(
         import.meta.dirname,
         'packages/workout-data-access/src/index.ts'

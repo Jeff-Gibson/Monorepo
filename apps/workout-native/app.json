@@ -2,7 +2,7 @@
   "expo": {
     "name": "Autoregulated Hypertrophy Workout",
     "slug": "workout-native",
-    "version": "0.1.0",
+    "version": "0.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -31,6 +31,7 @@
     },
     "updates": {
       "url": "https://u.expo.dev/6de638fe-e7e8-4a57-9a37-0718c7986b03"
-    }
+    },
+    "plugins": ["expo-sqlite"]
   }
 }

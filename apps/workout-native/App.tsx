@@ -1,36 +1,206 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import { ExercisesScreen } from './ExercisesScreen';
+import {
+  openWorkoutRepositories,
+  WorkoutRepositories,
+} from './workout-repositories';
 
-export default function App() {
+type WorkoutTabName = 'Today' | 'Mesocycles' | 'Exercises' | 'Progress';
+
+const WORKOUT_TABS: readonly {
+  readonly id: WorkoutTabName;
+  readonly label: string;
+  readonly icon: string;
+}[] = [
+  { id: 'Today', label: 'Today', icon: '⚡' },
+  { id: 'Mesocycles', label: 'Mesocycles', icon: '📅' },
+  { id: 'Exercises', label: 'Exercises', icon: '🏋️' },
+  { id: 'Progress', label: 'Progress', icon: '📈' },
+] as const;
+
+const PLACEHOLDER_COPY: Record<
+  Exclude<WorkoutTabName, 'Exercises'>,
+  { readonly title: string; readonly body: string }
+> = {
+  Today: {
+    title: "Today's Workout",
+    body: 'The Today dashboard and active workout logger arrive in a later update.',
+  },
+  Mesocycles: {
+    title: 'Mesocycles',
+    body: 'The Mesocycle builder and schedule matrix arrive in a later update.',
+  },
+  Progress: {
+    title: 'Progress',
+    body: 'Volume landmark analytics and progression trends arrive in a later update.',
+  },
+};
+
+function TabPlaceholder({ tab }: { tab: WorkoutTabName }): React.ReactElement {
+  const copy = PLACEHOLDER_COPY[tab as Exclude<WorkoutTabName, 'Exercises'>];
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Autoregulated Hypertrophy Workout</Text>
-      <Text style={styles.subtitle}>
-        Phone-first foundation ready — updated over the air.
-      </Text>
-      <StatusBar style="light" />
+    <View style={styles.placeholder}>
+      <Text style={styles.placeholderTitle}>{copy.title}</Text>
+      <Text style={styles.placeholderBody}>{copy.body}</Text>
     </View>
   );
 }
 
+function WorkoutAppShell() {
+  // Android 15+ enforces edge-to-edge: the app draws under the status and
+  // navigation bars, so the shell pads both edges from the measured insets.
+  // Without this, the tab bar renders behind the 3-button navigation bar.
+  const insets = useSafeAreaInsets();
+  const [repositories, setRepositories] = useState<WorkoutRepositories | null>(
+    null
+  );
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkoutTabName>('Exercises');
+
+  useEffect(() => {
+    let cancelled = false;
+    openWorkoutRepositories()
+      .then((opened) => {
+        if (!cancelled) {
+          setRepositories(opened);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setBootError(
+            err instanceof Error ? err.message : 'Failed to open local data.'
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  let content: React.ReactNode;
+  if (bootError !== null) {
+    content = (
+      <View style={styles.placeholder}>
+        <Text style={styles.placeholderTitle}>Storage unavailable</Text>
+        <Text style={styles.placeholderBody}>{bootError}</Text>
+      </View>
+    );
+  } else if (repositories === null) {
+    content = (
+      <View style={styles.placeholder}>
+        <Text style={styles.placeholderBody}>
+          Preparing local Exercise catalog…
+        </Text>
+      </View>
+    );
+  } else if (activeTab === 'Exercises') {
+    content = (
+      <ExercisesScreen
+        exerciseRepository={repositories.exerciseRepository}
+        equipmentProfileRepository={repositories.equipmentProfileRepository}
+      />
+    );
+  } else {
+    content = <TabPlaceholder tab={activeTab} />;
+  }
+
+  return (
+    <View style={styles.app}>
+      <ExpoStatusBar style="light" />
+      <View style={[styles.content, { paddingTop: insets.top }]}>
+        {content}
+      </View>
+      <View style={[styles.tabBar, { paddingBottom: insets.bottom + 8 }]}>
+        {WORKOUT_TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              style={styles.tabButton}
+              onPress={() => setActiveTab(tab.id)}
+              accessibilityState={{ selected: isActive }}
+            >
+              <Text style={isActive ? styles.tabIconActive : styles.tabIcon}>
+                {tab.icon}
+              </Text>
+              <Text style={isActive ? styles.tabLabelActive : styles.tabLabel}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <WorkoutAppShell />
+    </SafeAreaProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
+  app: {
     flex: 1,
-    backgroundColor: '#0b0d10',
+    backgroundColor: '#111412',
+  },
+  content: {
+    flex: 1,
+  },
+  placeholder: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    paddingHorizontal: 32,
+    gap: 8,
   },
-  title: {
-    color: '#f4f6f8',
-    fontSize: 22,
+  placeholderTitle: {
+    color: '#e2e5df',
+    fontSize: 20,
     fontWeight: '700',
     textAlign: 'center',
   },
-  subtitle: {
-    color: '#8a939e',
-    fontSize: 13,
-    marginTop: 12,
+  placeholderBody: {
+    color: '#a0a79f',
+    fontSize: 14,
     textAlign: 'center',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#101411',
+    borderTopWidth: 1,
+    borderTopColor: '#283029',
+    paddingTop: 6,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+  },
+  tabIcon: {
+    fontSize: 18,
+    opacity: 0.55,
+  },
+  tabIconActive: {
+    fontSize: 18,
+  },
+  tabLabel: {
+    color: '#7b847b',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  tabLabelActive: {
+    color: '#a6b49b',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });
