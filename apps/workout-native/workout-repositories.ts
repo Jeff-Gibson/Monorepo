@@ -1,15 +1,15 @@
 import {
   createSqliteWorkoutDatabaseFromDriver,
+  EquipmentProfileRepository,
+  ExerciseRepository,
   SqliteEquipmentProfileRepository,
   SqliteExerciseRepository,
-  WorkoutDatabase,
 } from '@monorepo/workout-data-access';
 import { createExpoSqliteDriver } from './expo-sqlite-driver';
 
 export interface WorkoutRepositories {
-  readonly database: WorkoutDatabase;
-  readonly exerciseRepository: SqliteExerciseRepository;
-  readonly equipmentProfileRepository: SqliteEquipmentProfileRepository;
+  readonly exerciseRepository: ExerciseRepository;
+  readonly equipmentProfileRepository: EquipmentProfileRepository;
 }
 
 export const WORKOUT_DATABASE_NAME = 'workout.sqlite';
@@ -29,7 +29,6 @@ export async function openWorkoutRepositories(): Promise<WorkoutRepositories> {
   );
 
   return {
-    database,
     exerciseRepository: new SqliteExerciseRepository(database),
     equipmentProfileRepository: new SqliteEquipmentProfileRepository(database),
   };

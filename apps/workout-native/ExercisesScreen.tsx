@@ -8,6 +8,9 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
 } from 'react-native';
 import {
   CreateCustomExerciseInput,
@@ -43,6 +46,47 @@ const PALETTE = {
   modalBg: '#202521',
   modalLine: '#3a443a',
 } as const;
+
+interface PillRowProps {
+  readonly options: readonly string[];
+  readonly isOptionActive: (option: string) => boolean;
+  readonly onSelect: (option: string) => void;
+  readonly labelOf?: (option: string) => string;
+  readonly activePillStyle?: StyleProp<ViewStyle>;
+  readonly activeTextStyle?: StyleProp<TextStyle>;
+}
+
+function PillRow({
+  options,
+  isOptionActive,
+  onSelect,
+  labelOf,
+  activePillStyle = styles.pillActive,
+  activeTextStyle = styles.pillTextActive,
+}: PillRowProps): React.ReactElement {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.pillRow}
+    >
+      {options.map((option) => {
+        const isActive = isOptionActive(option);
+        return (
+          <Pressable
+            key={option}
+            style={[styles.pill, isActive && activePillStyle]}
+            onPress={() => onSelect(option)}
+          >
+            <Text style={[styles.pillText, isActive && activeTextStyle]}>
+              {labelOf ? labelOf(option) : option}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
 
 export function ExercisesScreen({
   exerciseRepository,
@@ -107,6 +151,13 @@ export function ExercisesScreen({
     const updated =
       await equipmentProfileRepository.toggleEquipmentType(equipmentType);
     setEquipmentProfileAvailable(updated.availableEquipmentTypes);
+
+    // Parity with the web harness: when the catalog is filtered by the
+    // active Equipment Profile, re-query so the list reflects the new
+    // profile immediately.
+    if (filterByProfileOnly) {
+      await loadCatalog();
+    }
   };
 
   const handleToggleSecondaryMuscle = (muscle: SecondaryMuscleGroup): void => {
@@ -182,124 +233,49 @@ export function ExercisesScreen({
           onChangeText={setSearchQuery}
         />
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillRow}
-        >
-          <Pressable
-            style={[
-              styles.pill,
-              selectedMuscleGroup === 'All' && styles.pillActive,
-            ]}
-            onPress={() => setSelectedMuscleGroup('All')}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                selectedMuscleGroup === 'All' && styles.pillTextActive,
-              ]}
-            >
-              All Muscles ({MUSCLE_GROUPS.length})
-            </Text>
-          </Pressable>
-          {MUSCLE_GROUPS.map((muscle) => (
-            <Pressable
-              key={muscle}
-              style={[
-                styles.pill,
-                selectedMuscleGroup === muscle && styles.pillActive,
-              ]}
-              onPress={() => setSelectedMuscleGroup(muscle)}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  selectedMuscleGroup === muscle && styles.pillTextActive,
-                ]}
-              >
-                {muscle}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <PillRow
+          options={['All', ...MUSCLE_GROUPS]}
+          isOptionActive={(option) => option === selectedMuscleGroup}
+          onSelect={(option) =>
+            setSelectedMuscleGroup(option as PrimaryMuscleGroup | 'All')
+          }
+          labelOf={(option) =>
+            option === 'All' ? `All Muscles (${MUSCLE_GROUPS.length})` : option
+          }
+        />
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillRow}
-        >
-          <Pressable
-            style={[
-              styles.pill,
-              selectedEquipmentFilter === 'All' && styles.pillActive,
-            ]}
-            onPress={() => setSelectedEquipmentFilter('All')}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                selectedEquipmentFilter === 'All' && styles.pillTextActive,
-              ]}
-            >
-              All Equipment
-            </Text>
-          </Pressable>
-          {EQUIPMENT_TYPES.map((equipment) => (
-            <Pressable
-              key={equipment}
-              style={[
-                styles.pill,
-                selectedEquipmentFilter === equipment && styles.pillActive,
-              ]}
-              onPress={() => setSelectedEquipmentFilter(equipment)}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  selectedEquipmentFilter === equipment &&
-                    styles.pillTextActive,
-                ]}
-              >
-                {equipment}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <PillRow
+          options={['All', ...EQUIPMENT_TYPES]}
+          isOptionActive={(option) => option === selectedEquipmentFilter}
+          onSelect={(option) =>
+            setSelectedEquipmentFilter(option as EquipmentType | 'All')
+          }
+          labelOf={(option) => (option === 'All' ? 'All Equipment' : option)}
+        />
       </View>
 
       <View style={styles.profileCard}>
         <View style={styles.profileCardHead}>
-          <Text style={styles.profileCardTitle}>My Gym Equipment Profile</Text>
+          <Text style={styles.profileCardTitle}>My Equipment Profile</Text>
           <Text style={styles.headerSub}>
             {equipmentProfileAvailable.length} / {EQUIPMENT_TYPES.length} Active
           </Text>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillRow}
-        >
-          {EQUIPMENT_TYPES.map((equipment) => {
-            const isAvailable = equipmentProfileAvailable.includes(equipment);
-            return (
-              <Pressable
-                key={equipment}
-                style={[styles.pill, isAvailable && styles.pillAvailable]}
-                onPress={() => void handleToggleProfileEquipment(equipment)}
-              >
-                <Text
-                  style={[
-                    styles.pillText,
-                    isAvailable && styles.pillTextActive,
-                  ]}
-                >
-                  {isAvailable ? `✓ ${equipment}` : equipment}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <PillRow
+          options={EQUIPMENT_TYPES}
+          isOptionActive={(option) =>
+            equipmentProfileAvailable.includes(option as EquipmentType)
+          }
+          onSelect={(option) =>
+            void handleToggleProfileEquipment(option as EquipmentType)
+          }
+          labelOf={(option) =>
+            equipmentProfileAvailable.includes(option as EquipmentType)
+              ? `✓ ${option}`
+              : option
+          }
+          activePillStyle={styles.pillAvailable}
+        />
         <Pressable
           style={styles.checkboxRow}
           onPress={() => setFilterByProfileOnly((prev) => !prev)}
@@ -415,92 +391,39 @@ export function ExercisesScreen({
               />
 
               <Text style={styles.detailLabel}>Primary Muscle Group</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-              >
-                {MUSCLE_GROUPS.map((muscle) => (
-                  <Pressable
-                    key={muscle}
-                    style={[
-                      styles.pill,
-                      customPrimaryMuscle === muscle && styles.pillActive,
-                    ]}
-                    onPress={() => setCustomPrimaryMuscle(muscle)}
-                  >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        customPrimaryMuscle === muscle && styles.pillTextActive,
-                      ]}
-                    >
-                      {muscle}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <PillRow
+                options={MUSCLE_GROUPS}
+                isOptionActive={(option) => option === customPrimaryMuscle}
+                onSelect={(option) =>
+                  setCustomPrimaryMuscle(option as PrimaryMuscleGroup)
+                }
+              />
 
               <Text style={styles.detailLabel}>
                 Secondary Muscle Groups (Optional)
               </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-              >
-                {MUSCLE_GROUPS.filter((m) => m !== customPrimaryMuscle).map(
-                  (muscle) => (
-                    <Pressable
-                      key={muscle}
-                      style={[
-                        styles.pill,
-                        customSecondaryMuscles.includes(muscle) &&
-                          styles.pillActive,
-                      ]}
-                      onPress={() => handleToggleSecondaryMuscle(muscle)}
-                    >
-                      <Text
-                        style={[
-                          styles.pillText,
-                          customSecondaryMuscles.includes(muscle) &&
-                            styles.pillTextActive,
-                        ]}
-                      >
-                        {muscle}
-                      </Text>
-                    </Pressable>
-                  )
+              <PillRow
+                options={MUSCLE_GROUPS.filter(
+                  (muscle) => muscle !== customPrimaryMuscle
                 )}
-              </ScrollView>
+                isOptionActive={(option) =>
+                  customSecondaryMuscles.includes(
+                    option as SecondaryMuscleGroup
+                  )
+                }
+                onSelect={(option) =>
+                  handleToggleSecondaryMuscle(option as SecondaryMuscleGroup)
+                }
+              />
 
               <Text style={styles.detailLabel}>Equipment Type</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-              >
-                {EQUIPMENT_TYPES.map((equipment) => (
-                  <Pressable
-                    key={equipment}
-                    style={[
-                      styles.pill,
-                      customEquipmentType === equipment && styles.pillActive,
-                    ]}
-                    onPress={() => setCustomEquipmentType(equipment)}
-                  >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        customEquipmentType === equipment &&
-                          styles.pillTextActive,
-                      ]}
-                    >
-                      {equipment}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <PillRow
+                options={EQUIPMENT_TYPES}
+                isOptionActive={(option) => option === customEquipmentType}
+                onSelect={(option) =>
+                  setCustomEquipmentType(option as EquipmentType)
+                }
+              />
 
               <Text style={styles.detailLabel}>Minimum Load Increment</Text>
               <TextInput

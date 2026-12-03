@@ -24,6 +24,19 @@ import {
   SqliteMesocycleRepository,
 } from './index';
 
+// node:sqlite closes connections lazily while finalized-pending statements
+// linger for GC, so directory cleanup on Windows needs a best-effort retry.
+async function removeTempDir(tempDir: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+      return;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+}
+
 describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
   it('initializes ExerciseRepository with the 90 seeded Exercises in SQLite and queries by search, Primary Muscle Group, and Equipment Type', async () => {
     const db = await createSqliteWorkoutDatabase(':memory:');
@@ -1003,19 +1016,6 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
 });
 
 describe('Seam 2: Boot-Time Catalog Seeding (Idempotent Per-Row)', () => {
-  // node:sqlite closes connections lazily while finalized-pending statements
-  // linger for GC, so directory cleanup on Windows needs a best-effort retry.
-  async function removeTempDir(tempDir: string): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        rmSync(tempDir, { recursive: true, force: true });
-        return;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-  }
-
   it('re-inserts missing seeded Exercises on a later boot without duplicating existing rows or resurrecting soft-deleted ones', async () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'workout-seeding-spec-'));
     const dbPath = join(tempDir, 'workout-seeding.sqlite');
@@ -1105,19 +1105,6 @@ describe('Seam 2: Boot-Time Catalog Seeding (Idempotent Per-Row)', () => {
 });
 
 describe('Seam 2: Injected SQLite Driver Port (Adapter Swap per ADR 0001/0002)', () => {
-  // node:sqlite closes connections lazily while finalized-pending statements
-  // linger for GC, so directory cleanup on Windows needs a best-effort retry.
-  async function removeTempDir(tempDir: string): Promise<void> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        rmSync(tempDir, { recursive: true, force: true });
-        return;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-  }
-
   it('builds the WorkoutDatabase on an injected SQLite driver, seeding the catalog and powering the repositories through it (the contract the on-device expo-sqlite adapter relies on)', async () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'workout-driver-port-spec-'));
     const dbPath = join(tempDir, 'injected-driver.sqlite');
