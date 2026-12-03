@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  StatusBar,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { ExercisesScreen } from './ExercisesScreen';
 import {
   openWorkoutRepositories,
@@ -55,7 +52,11 @@ function TabPlaceholder({ tab }: { tab: WorkoutTabName }): React.ReactElement {
   );
 }
 
-export default function App() {
+function WorkoutAppShell() {
+  // Android 15+ enforces edge-to-edge: the app draws under the status and
+  // navigation bars, so the shell pads both edges from the measured insets.
+  // Without this, the tab bar renders behind the 3-button navigation bar.
+  const insets = useSafeAreaInsets();
   const [repositories, setRepositories] = useState<WorkoutRepositories | null>(
     null
   );
@@ -81,9 +82,6 @@ export default function App() {
       cancelled = true;
     };
   }, []);
-
-  const androidTopInset =
-    Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
 
   let content: React.ReactNode;
   if (bootError !== null) {
@@ -115,10 +113,10 @@ export default function App() {
   return (
     <View style={styles.app}>
       <ExpoStatusBar style="light" />
-      <View style={[styles.content, { paddingTop: androidTopInset }]}>
+      <View style={[styles.content, { paddingTop: insets.top }]}>
         {content}
       </View>
-      <View style={styles.tabBar}>
+      <View style={[styles.tabBar, { paddingBottom: insets.bottom + 8 }]}>
         {WORKOUT_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -139,6 +137,14 @@ export default function App() {
         })}
       </View>
     </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <WorkoutAppShell />
+    </SafeAreaProvider>
   );
 }
 
@@ -173,7 +179,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#101411',
     borderTopWidth: 1,
     borderTopColor: '#283029',
-    paddingBottom: 8,
     paddingTop: 6,
   },
   tabButton: {
