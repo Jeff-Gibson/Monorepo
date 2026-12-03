@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,6 +23,7 @@ import {
   SqliteExerciseRepository,
   SqliteMesocycleRepository,
 } from './index';
+import * as core from './core';
 
 // node:sqlite closes connections lazily while finalized-pending statements
 // linger for GC, so directory cleanup on Windows needs a best-effort retry.
@@ -1145,5 +1146,44 @@ describe('Seam 2: Injected SQLite Driver Port (Adapter Swap per ADR 0001/0002)',
     } finally {
       await removeTempDir(tempDir);
     }
+  });
+});
+
+describe('Seam 2: Metro-Bundleable Core Entry (node-free by construction)', () => {
+  it('exposes the full driver-injected surface without the node driver and its convenience factory', () => {
+    const coreSurface = core as unknown as Record<string, unknown>;
+
+    // Everything apps/workout-native imports rides on this entry...
+    expect(typeof coreSurface.createSqliteWorkoutDatabaseFromDriver).toBe(
+      'function'
+    );
+    expect(typeof coreSurface.resetSqliteWorkoutDatabase).toBe('function');
+    expect(coreSurface.SqliteExerciseRepository).toBeDefined();
+    expect(coreSurface.SqliteEquipmentProfileRepository).toBeDefined();
+    expect(coreSurface.SqliteMesocycleRepository).toBeDefined();
+
+    // ...and the node:sqlite-backed surface must stay off it: Metro has no
+    // `node:` resolver, which is exactly how the first JEF-17 EAS build
+    // failed bundling.
+    expect(coreSurface.createNodeSqliteDriver).toBeUndefined();
+    expect(coreSurface.createSqliteWorkoutDatabase).toBeUndefined();
+  });
+
+  it('keeps every core-reachable source free of node: imports (only node-sqlite-driver.ts may touch Node built-ins)', () => {
+    const srcDir = import.meta.dirname;
+    const offenders = readdirSync(srcDir)
+      .filter(
+        (file) =>
+          file.endsWith('.ts') &&
+          !file.endsWith('.spec.ts') &&
+          file !== 'node-sqlite-driver.ts'
+      )
+      .filter((file) =>
+        /\bfrom\s+['"]node:|^import\s+['"]node:/m.test(
+          readFileSync(join(srcDir, file), 'utf8')
+        )
+      );
+
+    expect(offenders).toEqual([]);
   });
 });

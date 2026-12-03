@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import {
   createDefaultEquipmentProfile,
   DEFAULT_EQUIPMENT_PROFILE_ID,
@@ -6,9 +5,11 @@ import {
 } from '@monorepo/workout-domain';
 
 /**
- * Minimal sync SQLite surface the repositories actually use. Both bundled
- * drivers implement it: node:sqlite (web dev harness + tests) and the
- * on-device expo-sqlite adapter living in apps/workout-native.
+ * Minimal sync SQLite surface the repositories actually use. Drivers are
+ * injected: node:sqlite (./node-sqlite-driver.ts, kept behind the main
+ * entry because Metro has no `node:` resolver) serves the web dev harness
+ * and the test suites; apps/workout-native injects the expo-sqlite adapter
+ * through the `./core` entry.
  */
 export interface SqliteStatement {
   all(...params: unknown[]): unknown[];
@@ -26,15 +27,6 @@ export interface WorkoutDatabase {
   readonly sqlite: SqliteDriver;
   reset(): Promise<void>;
   close(): Promise<void>;
-}
-
-export function createNodeSqliteDriver(filename: string): SqliteDriver {
-  const sqlite = new DatabaseSync(filename);
-  return {
-    exec: (sql) => sqlite.exec(sql),
-    prepare: (sql) => sqlite.prepare(sql),
-    close: () => sqlite.close(),
-  };
 }
 
 const RESET_TABLES_SQL = `
@@ -232,12 +224,4 @@ export async function createSqliteWorkoutDatabaseFromDriver(
       sqlite.close();
     },
   };
-}
-
-export async function createSqliteWorkoutDatabase(
-  filename = ':memory:'
-): Promise<WorkoutDatabase> {
-  return createSqliteWorkoutDatabaseFromDriver(
-    createNodeSqliteDriver(filename)
-  );
 }

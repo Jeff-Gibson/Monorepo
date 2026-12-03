@@ -1,5 +1,8 @@
 import * as SQLite from 'expo-sqlite';
-import { SqliteDriver, SqliteStatement } from '@monorepo/workout-data-access';
+import {
+  SqliteDriver,
+  SqliteStatement,
+} from '@monorepo/workout-data-access/core';
 
 /**
  * Adapts expo-sqlite's synchronous API to the repository seam's SqliteDriver

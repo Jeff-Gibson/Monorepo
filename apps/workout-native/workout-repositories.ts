@@ -4,7 +4,7 @@ import {
   ExerciseRepository,
   SqliteEquipmentProfileRepository,
   SqliteExerciseRepository,
-} from '@monorepo/workout-data-access';
+} from '@monorepo/workout-data-access/core';
 import { createExpoSqliteDriver } from './expo-sqlite-driver';
 
 export interface WorkoutRepositories {

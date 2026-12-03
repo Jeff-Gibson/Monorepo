@@ -25,7 +25,7 @@ import {
 import {
   EquipmentProfileRepository,
   ExerciseRepository,
-} from '@monorepo/workout-data-access';
+} from '@monorepo/workout-data-access/core';
 
 export interface ExercisesScreenProps {
   readonly exerciseRepository: ExerciseRepository;
