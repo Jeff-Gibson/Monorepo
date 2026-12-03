@@ -6,7 +6,7 @@
   "dependencies": {
     "@monorepo/workout-data-access": "workspace:*",
     "@monorepo/workout-domain": "workspace:*",
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-updates": "~58.0.23",
