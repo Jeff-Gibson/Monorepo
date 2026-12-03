@@ -17,32 +17,46 @@ export function createExpoSqliteDriver(databaseName: string): SqliteDriver {
   return {
     exec: (sql) => db.execSync(sql),
 
-    // One-shot statements: every call compiles, executes, and finalizes
-    // deterministically rather than relying on garbage-collection finalizers
-    // on the device. Every repository call site prepares and uses a
-    // statement once, so this matches actual usage.
+    // One-shot statements: every call compiles, executes, consumes the
+    // result, and finalizes deterministically rather than relying on
+    // garbage-collection finalizers on the device. Every repository call
+    // site prepares and uses a statement once, so this matches actual
+    // usage.
+    //
+    // Consuming the result inside the try — BEFORE finalizeSync — is the
+    // load-bearing detail: expo-sqlite's execute result borrows the
+    // statement's cursor, so reading it after finalization throws
+    // "Access to closed resource" (the 0.1.1 on-device boot failure: the
+    // 90 seeded insert runs were fine, but the first read — the Equipment
+    // Profile ensure-by-id SELECT — died and the app booted to
+    // "Storage unavailable").
     prepare: (sql): SqliteStatement => {
-      const executeOnce = (
-        params: unknown[]
-      ): SQLite.SQLiteExecuteSyncResult<unknown> => {
+      const consumeOnce = <T>(
+        params: unknown[],
+        consume: (result: SQLite.SQLiteExecuteSyncResult<unknown>) => T
+      ): T => {
         const statement = db.prepareSync(sql);
         try {
           // The port carries unknown[]; the repositories only ever pass
           // string / number / null / boolean values, which SQLiteBindValue
           // accepts.
-          return params.length === 0
-            ? statement.executeSync()
-            : statement.executeSync(params as SQLite.SQLiteBindValue[]);
+          const result =
+            params.length === 0
+              ? statement.executeSync()
+              : statement.executeSync(params as SQLite.SQLiteBindValue[]);
+          return consume(result);
         } finally {
           statement.finalizeSync();
         }
       };
 
       return {
-        all: (...params) => executeOnce(params).getAllSync(),
-        get: (...params) => executeOnce(params).getFirstSync(),
+        all: (...params) =>
+          consumeOnce(params, (result) => result.getAllSync()),
+        get: (...params) =>
+          consumeOnce(params, (result) => result.getFirstSync()),
         run: (...params) => {
-          executeOnce(params);
+          consumeOnce(params, () => undefined);
         },
       };
     },
