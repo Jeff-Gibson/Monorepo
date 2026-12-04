@@ -153,6 +153,117 @@ function ScaleGrid<Rating extends number>({
   );
 }
 
+interface StepperInputProps {
+  readonly item: TodayExerciseSlotContext;
+  readonly setRow: SetRow;
+  readonly field: 'load' | 'reps';
+  readonly step: number;
+  readonly onPatch: (
+    setRowId: string,
+    patch: SetRowPatch,
+    slotContext: SlotInteractionContext
+  ) => Promise<void>;
+}
+
+function StepperInput({
+  item,
+  setRow,
+  field,
+  step,
+  onPatch,
+}: StepperInputProps): React.ReactElement {
+  const slotContext: SlotInteractionContext = {
+    slotId: item.slot.id,
+    primaryMuscle: item.primaryMuscleGroup,
+  };
+  const label = field === 'load' ? 'weight' : 'reps';
+
+  const adjust = (delta: number): void => {
+    const current =
+      field === 'load'
+        ? (setRow.loggedLoad ?? setRow.prescription.targetLoad ?? 0)
+        : (setRow.loggedReps ?? setRow.prescription.targetReps ?? 0);
+    const next = Math.max(0, current + delta);
+    void onPatch(
+      setRow.id,
+      field === 'load' ? { loggedLoad: next } : { loggedReps: next },
+      slotContext
+    );
+  };
+
+  const type = (raw: string): void => {
+    const parsed = parseSetInput(raw);
+    void onPatch(
+      setRow.id,
+      field === 'load' ? { loggedLoad: parsed } : { loggedReps: parsed },
+      slotContext
+    );
+  };
+
+  return (
+    <View style={styles.stepper}>
+      <Pressable
+        style={styles.stepTap}
+        onPress={() => adjust(-step)}
+        accessibilityLabel={`Set ${setRow.setNumber} decrease ${label}`}
+      >
+        <Text style={styles.stepTapText}>−</Text>
+      </Pressable>
+      <TextInput
+        style={styles.numInput}
+        keyboardType="numeric"
+        value={setRowDisplayValue(setRow, field)}
+        onChangeText={type}
+        accessibilityLabel={`Set ${setRow.setNumber} ${label}`}
+      />
+      <Pressable
+        style={styles.stepTap}
+        onPress={() => adjust(step)}
+        accessibilityLabel={`Set ${setRow.setNumber} increase ${label}`}
+      >
+        <Text style={styles.stepTapText}>+</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+interface PopupSheetFrameProps {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly bottomInset: number;
+  readonly onClose: () => void;
+  readonly children: React.ReactNode;
+}
+
+function PopupSheetFrame({
+  title,
+  subtitle,
+  bottomInset,
+  onClose,
+  children,
+}: PopupSheetFrameProps): React.ReactElement {
+  return (
+    <Pressable style={styles.sheetBackdrop} onPress={onClose}>
+      <Pressable style={[styles.popupSheet, { paddingBottom: bottomInset }]}>
+        <View style={styles.popupHead}>
+          <View style={styles.popupHeadCopy}>
+            <Text style={styles.popupTitle}>{title}</Text>
+            <Text style={styles.sheetSub}>{subtitle}</Text>
+          </View>
+          <Pressable
+            style={styles.iconBtn}
+            onPress={onClose}
+            accessibilityLabel="Close biofeedback"
+          >
+            <Text style={styles.iconBtnText}>✕</Text>
+          </Pressable>
+        </View>
+        {children}
+      </Pressable>
+    </Pressable>
+  );
+}
+
 export function TodayScreen({
   mesocycleRepository,
   exerciseRepository,
@@ -174,6 +285,13 @@ export function TodayScreen({
   // box of the same muscle edits the same value.
   const [sorenessSlotId, setSorenessSlotId] = useState<string | null>(null);
   const [sorenessDraft, setSorenessDraft] = useState<SorenessRating>(1);
+  // Muscles the pre-exercise sheet has already auto-prompted in this
+  // Workout: on-device the sheet is a focus-stealing bottom Modal, so an
+  // explicit dismissal must stick (the trigger-bar button keeps the sheet
+  // re-openable at any time regardless).
+  const [autoPromptedMuscles, setAutoPromptedMuscles] = useState<
+    readonly PrimaryMuscleGroup[]
+  >([]);
 
   // Post-Exercise Biofeedback pop-up (per Exercise Slot).
   const [postBioSlotId, setPostBioSlotId] = useState<string | null>(null);
@@ -279,6 +397,8 @@ export function TodayScreen({
       workout.id
     );
     setActiveMesocycle(updated);
+    // Each Workout carries its own Soreness ratings.
+    setAutoPromptedMuscles([]);
   };
 
   const handleFinishWorkout = async (): Promise<void> => {
@@ -297,8 +417,13 @@ export function TodayScreen({
     slotContext: SlotInteractionContext
   ): Promise<void> => {
     // First interaction with an unrated muscle opens the pre-exercise
-    // sheet (web-harness parity); it stays re-openable afterwards.
-    if (workout.sorenessRatings?.[slotContext.primaryMuscle] === undefined) {
+    // sheet once per muscle — web-harness parity without the re-open loop
+    // a focus-stealing Modal would create on-device.
+    if (
+      workout.sorenessRatings?.[slotContext.primaryMuscle] === undefined &&
+      !autoPromptedMuscles.includes(slotContext.primaryMuscle)
+    ) {
+      setAutoPromptedMuscles((prev) => [...prev, slotContext.primaryMuscle]);
       openSorenessSheet(slotContext.slotId);
     }
 
@@ -406,7 +531,6 @@ export function TodayScreen({
       slotId: item.slot.id,
       primaryMuscle: item.primaryMuscleGroup,
     };
-    const loadStep = item.exercise?.minLoadIncrement ?? 5;
     const isDone = setRow.completed;
 
     return (
@@ -415,60 +539,20 @@ export function TodayScreen({
         style={[styles.setCard, isDone && styles.setCardDone]}
       >
         <Text style={styles.setIdx}>{setRow.setNumber}</Text>
-        <View style={styles.stepper}>
-          <Pressable
-            style={styles.stepTap}
-            onPress={() =>
-              void handleAdjustSetRow(item, setRow, 'load', -loadStep)
-            }
-            accessibilityLabel={`Set ${setRow.setNumber} decrease weight`}
-          >
-            <Text style={styles.stepTapText}>−</Text>
-          </Pressable>
-          <TextInput
-            style={styles.numInput}
-            keyboardType="numeric"
-            value={setRowDisplayValue(setRow, 'load')}
-            onChangeText={(raw) =>
-              void handleTypeSetRow(item, setRow, 'load', raw)
-            }
-            accessibilityLabel={`Set ${setRow.setNumber} weight`}
-          />
-          <Pressable
-            style={styles.stepTap}
-            onPress={() =>
-              void handleAdjustSetRow(item, setRow, 'load', loadStep)
-            }
-            accessibilityLabel={`Set ${setRow.setNumber} increase weight`}
-          >
-            <Text style={styles.stepTapText}>+</Text>
-          </Pressable>
-        </View>
-        <View style={styles.stepper}>
-          <Pressable
-            style={styles.stepTap}
-            onPress={() => void handleAdjustSetRow(item, setRow, 'reps', -1)}
-            accessibilityLabel={`Set ${setRow.setNumber} decrease reps`}
-          >
-            <Text style={styles.stepTapText}>−</Text>
-          </Pressable>
-          <TextInput
-            style={styles.numInput}
-            keyboardType="numeric"
-            value={setRowDisplayValue(setRow, 'reps')}
-            onChangeText={(raw) =>
-              void handleTypeSetRow(item, setRow, 'reps', raw)
-            }
-            accessibilityLabel={`Set ${setRow.setNumber} reps`}
-          />
-          <Pressable
-            style={styles.stepTap}
-            onPress={() => void handleAdjustSetRow(item, setRow, 'reps', 1)}
-            accessibilityLabel={`Set ${setRow.setNumber} increase reps`}
-          >
-            <Text style={styles.stepTapText}>+</Text>
-          </Pressable>
-        </View>
+        <StepperInput
+          item={item}
+          setRow={setRow}
+          field="load"
+          step={item.exercise?.minLoadIncrement ?? 5}
+          onPatch={handleUpdateSetRow}
+        />
+        <StepperInput
+          item={item}
+          setRow={setRow}
+          field="reps"
+          step={1}
+          onPatch={handleUpdateSetRow}
+        />
         <Pressable
           style={[styles.checkBtn, isDone && styles.checkBtnDone]}
           onPress={() =>
@@ -484,46 +568,6 @@ export function TodayScreen({
           <Text style={styles.checkBtnText}>✓</Text>
         </Pressable>
       </View>
-    );
-  };
-
-  const handleAdjustSetRow = (
-    item: TodayExerciseSlotContext,
-    setRow: SetRow,
-    field: 'load' | 'reps',
-    delta: number
-  ): Promise<void> => {
-    const interaction: SlotInteractionContext = {
-      slotId: item.slot.id,
-      primaryMuscle: item.primaryMuscleGroup,
-    };
-    const current =
-      field === 'load'
-        ? (setRow.loggedLoad ?? setRow.prescription.targetLoad ?? 0)
-        : (setRow.loggedReps ?? setRow.prescription.targetReps ?? 0);
-    const next = Math.max(0, current + delta);
-    return handleUpdateSetRow(
-      setRow.id,
-      field === 'load' ? { loggedLoad: next } : { loggedReps: next },
-      interaction
-    );
-  };
-
-  const handleTypeSetRow = (
-    item: TodayExerciseSlotContext,
-    setRow: SetRow,
-    field: 'load' | 'reps',
-    raw: string
-  ): Promise<void> => {
-    const interaction: SlotInteractionContext = {
-      slotId: item.slot.id,
-      primaryMuscle: item.primaryMuscleGroup,
-    };
-    const parsed = parseSetInput(raw);
-    return handleUpdateSetRow(
-      setRow.id,
-      field === 'load' ? { loggedLoad: parsed } : { loggedReps: parsed },
-      interaction
     );
   };
 
@@ -687,65 +731,46 @@ export function TodayScreen({
           animationType="slide"
           onRequestClose={() => setSorenessSlotId(null)}
         >
-          <Pressable
-            style={styles.sheetBackdrop}
-            onPress={() => setSorenessSlotId(null)}
+          <PopupSheetFrame
+            title="Pre-Exercise Biofeedback"
+            subtitle={`${sorenessSheetSlot.primaryMuscleGroup} — ${
+              sorenessSheetSlot.exercise?.name ?? 'Assigned Exercise'
+            }`}
+            bottomInset={insets.bottom + 16}
+            onClose={() => setSorenessSlotId(null)}
           >
-            <Pressable
-              style={[styles.popupSheet, { paddingBottom: insets.bottom + 16 }]}
-            >
-              <View style={styles.popupHead}>
-                <View style={styles.popupHeadCopy}>
-                  <Text style={styles.popupTitle}>
-                    Pre-Exercise Biofeedback
-                  </Text>
-                  <Text style={styles.sheetSub}>
-                    {sorenessSheetSlot.primaryMuscleGroup} —{' '}
-                    {sorenessSheetSlot.exercise?.name ?? 'Assigned Exercise'}
-                  </Text>
-                </View>
+            <View style={styles.scaleBlock}>
+              <Text style={styles.scaleTitle}>Soreness (1–4)</Text>
+              <ScaleGrid
+                options={SORENESS_SCALE}
+                selected={sorenessDraft}
+                onSelect={setSorenessDraft}
+              />
+            </View>
+
+            {sorenessAlertMessage !== null && (
+              <View style={styles.coachingAlert}>
+                <Text style={styles.coachingAlertText}>
+                  {sorenessAlertMessage}
+                </Text>
                 <Pressable
-                  style={styles.iconBtn}
-                  onPress={() => setSorenessSlotId(null)}
-                  accessibilityLabel="Close biofeedback"
+                  style={styles.alertAction}
+                  onPress={() => void handleApplySorenessReduction()}
                 >
-                  <Text style={styles.iconBtnText}>✕</Text>
+                  <Text style={styles.alertActionText}>
+                    Reduce Today's Sets (−1)
+                  </Text>
                 </Pressable>
               </View>
+            )}
 
-              <View style={styles.scaleBlock}>
-                <Text style={styles.scaleTitle}>Soreness (1–4)</Text>
-                <ScaleGrid
-                  options={SORENESS_SCALE}
-                  selected={sorenessDraft}
-                  onSelect={setSorenessDraft}
-                />
-              </View>
-
-              {sorenessAlertMessage !== null && (
-                <View style={styles.coachingAlert}>
-                  <Text style={styles.coachingAlertText}>
-                    {sorenessAlertMessage}
-                  </Text>
-                  <Pressable
-                    style={styles.alertAction}
-                    onPress={() => void handleApplySorenessReduction()}
-                  >
-                    <Text style={styles.alertActionText}>
-                      Reduce Today's Sets (−1)
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
-
-              <Pressable
-                style={styles.sheetSaveBtn}
-                onPress={() => void handleSaveSoreness()}
-              >
-                <Text style={styles.sheetSaveBtnText}>Save</Text>
-              </Pressable>
+            <Pressable
+              style={styles.sheetSaveBtn}
+              onPress={() => void handleSaveSoreness()}
+            >
+              <Text style={styles.sheetSaveBtnText}>Save</Text>
             </Pressable>
-          </Pressable>
+          </PopupSheetFrame>
         </Modal>
       )}
 
@@ -756,93 +781,75 @@ export function TodayScreen({
           animationType="slide"
           onRequestClose={() => setPostBioSlotId(null)}
         >
-          <Pressable
-            style={styles.sheetBackdrop}
-            onPress={() => setPostBioSlotId(null)}
+          <PopupSheetFrame
+            title="Post-Exercise Biofeedback"
+            subtitle={`${
+              postBioSheetSlot.exercise?.name ?? 'Assigned Exercise'
+            } (${postBioSheetSlot.primaryMuscleGroup}, ${
+              postBioSheetSlot.exercise?.equipmentType ?? 'Barbell'
+            })`}
+            bottomInset={insets.bottom + 16}
+            onClose={() => setPostBioSlotId(null)}
           >
-            <Pressable
-              style={[styles.popupSheet, { paddingBottom: insets.bottom + 16 }]}
-            >
-              <View style={styles.popupHead}>
-                <View style={styles.popupHeadCopy}>
-                  <Text style={styles.popupTitle}>
-                    Post-Exercise Biofeedback
-                  </Text>
-                  <Text style={styles.sheetSub}>
-                    {postBioSheetSlot.exercise?.name ?? 'Assigned Exercise'} (
-                    {postBioSheetSlot.primaryMuscleGroup},{' '}
-                    {postBioSheetSlot.exercise?.equipmentType ?? 'Barbell'})
-                  </Text>
-                </View>
-                <Pressable
-                  style={styles.iconBtn}
-                  onPress={() => setPostBioSlotId(null)}
-                  accessibilityLabel="Close biofeedback"
-                >
-                  <Text style={styles.iconBtnText}>✕</Text>
-                </Pressable>
-              </View>
+            <View style={styles.scaleBlock}>
+              <Text style={styles.scaleTitle}>Joint Pain (0–2)</Text>
+              <ScaleGrid
+                options={JOINT_PAIN_SCALE}
+                selected={jointPainDraft}
+                onSelect={setJointPainDraft}
+              />
+            </View>
 
-              <View style={styles.scaleBlock}>
-                <Text style={styles.scaleTitle}>Joint Pain (0–2)</Text>
-                <ScaleGrid
-                  options={JOINT_PAIN_SCALE}
-                  selected={jointPainDraft}
-                  onSelect={setJointPainDraft}
-                />
-              </View>
+            <View style={styles.scaleBlock}>
+              <Text style={styles.scaleTitle}>Pump (1–3)</Text>
+              <ScaleGrid
+                options={PUMP_SCALE}
+                selected={pumpDraft}
+                onSelect={setPumpDraft}
+              />
+            </View>
 
-              <View style={styles.scaleBlock}>
-                <Text style={styles.scaleTitle}>Pump (1–3)</Text>
-                <ScaleGrid
-                  options={PUMP_SCALE}
-                  selected={pumpDraft}
-                  onSelect={setPumpDraft}
-                />
-              </View>
+            <View style={styles.scaleBlock}>
+              <Text style={styles.scaleTitle}>Workload (1–4)</Text>
+              <ScaleGrid
+                options={WORKLOAD_SCALE}
+                selected={workloadDraft}
+                onSelect={setWorkloadDraft}
+              />
+            </View>
 
-              <View style={styles.scaleBlock}>
-                <Text style={styles.scaleTitle}>Workload (1–4)</Text>
-                <ScaleGrid
-                  options={WORKLOAD_SCALE}
-                  selected={workloadDraft}
-                  onSelect={setWorkloadDraft}
-                />
-              </View>
+            {postBioForecast !== null && (
+              <Text style={styles.forecastText}>
+                Engine Forecast (Week {postBioForecast.nextWeekNumber}
+                {postBioForecast.isNextWeekDeload ? ' Deload' : ''}):{' '}
+                {postBioForecast.setDelta > 0
+                  ? `+${postBioForecast.setDelta}`
+                  : postBioForecast.setDelta}{' '}
+                Set
+                {Math.abs(postBioForecast.setDelta) === 1 ? '' : 's'} (
+                {postBioForecast.nextSetCount} Sets) •{' '}
+                {postBioForecast.nextPrescription.targetLoad !== null
+                  ? `${postBioForecast.nextPrescription.targetLoad} ${mesocycle.loadUnit} × ${postBioForecast.nextPrescription.targetReps}`
+                  : 'Unseeded'}{' '}
+                @ {postBioForecast.nextPrescription.targetRir} RIR
+              </Text>
+            )}
 
-              {postBioForecast !== null && (
-                <Text style={styles.forecastText}>
-                  Engine Forecast (Week {postBioForecast.nextWeekNumber}
-                  {postBioForecast.isNextWeekDeload ? ' Deload' : ''}):{' '}
-                  {postBioForecast.setDelta > 0
-                    ? `+${postBioForecast.setDelta}`
-                    : postBioForecast.setDelta}{' '}
-                  Set
-                  {Math.abs(postBioForecast.setDelta) === 1 ? '' : 's'} (
-                  {postBioForecast.nextSetCount} Sets) •{' '}
-                  {postBioForecast.nextPrescription.targetLoad !== null
-                    ? `${postBioForecast.nextPrescription.targetLoad} ${mesocycle.loadUnit} × ${postBioForecast.nextPrescription.targetReps}`
-                    : 'Unseeded'}{' '}
-                  @ {postBioForecast.nextPrescription.targetRir} RIR
+            {jointPainAlert !== null && (
+              <View style={styles.coachingAlert}>
+                <Text style={styles.coachingAlertText}>
+                  {jointPainAlert.message}
                 </Text>
-              )}
+              </View>
+            )}
 
-              {jointPainAlert !== null && (
-                <View style={styles.coachingAlert}>
-                  <Text style={styles.coachingAlertText}>
-                    {jointPainAlert.message}
-                  </Text>
-                </View>
-              )}
-
-              <Pressable
-                style={styles.sheetSaveBtn}
-                onPress={() => void handleSavePostBio()}
-              >
-                <Text style={styles.sheetSaveBtnText}>Save</Text>
-              </Pressable>
+            <Pressable
+              style={styles.sheetSaveBtn}
+              onPress={() => void handleSavePostBio()}
+            >
+              <Text style={styles.sheetSaveBtnText}>Save</Text>
             </Pressable>
-          </Pressable>
+          </PopupSheetFrame>
         </Modal>
       )}
     </View>
