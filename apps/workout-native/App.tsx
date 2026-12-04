@@ -6,6 +6,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { ExercisesScreen } from './ExercisesScreen';
+import { TodayScreen } from './TodayScreen';
 import {
   openWorkoutRepositories,
   WorkoutRepositories,
@@ -25,13 +26,9 @@ const WORKOUT_TABS: readonly {
 ] as const;
 
 const PLACEHOLDER_COPY: Record<
-  Exclude<WorkoutTabName, 'Exercises'>,
+  Exclude<WorkoutTabName, 'Exercises' | 'Today'>,
   { readonly title: string; readonly body: string }
 > = {
-  Today: {
-    title: "Today's Workout",
-    body: 'The Today dashboard and active workout logger arrive in a later update.',
-  },
   Mesocycles: {
     title: 'Mesocycles',
     body: 'The Mesocycle builder and schedule matrix arrive in a later update.',
@@ -43,7 +40,8 @@ const PLACEHOLDER_COPY: Record<
 };
 
 function TabPlaceholder({ tab }: { tab: WorkoutTabName }): React.ReactElement {
-  const copy = PLACEHOLDER_COPY[tab as Exclude<WorkoutTabName, 'Exercises'>];
+  const copy =
+    PLACEHOLDER_COPY[tab as Exclude<WorkoutTabName, 'Exercises' | 'Today'>];
   return (
     <View style={styles.placeholder}>
       <Text style={styles.placeholderTitle}>{copy.title}</Text>
@@ -61,7 +59,7 @@ function WorkoutAppShell() {
     null
   );
   const [bootError, setBootError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<WorkoutTabName>('Exercises');
+  const [activeTab, setActiveTab] = useState<WorkoutTabName>('Today');
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +96,13 @@ function WorkoutAppShell() {
           Preparing local Exercise catalog…
         </Text>
       </View>
+    );
+  } else if (activeTab === 'Today') {
+    content = (
+      <TodayScreen
+        mesocycleRepository={repositories.mesocycleRepository}
+        exerciseRepository={repositories.exerciseRepository}
+      />
     );
   } else if (activeTab === 'Exercises') {
     content = (
