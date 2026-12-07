@@ -10,7 +10,6 @@ import {
 import {
   EquipmentProfile,
   Exercise,
-  LoadUnit,
   Mesocycle,
   MuscleGroup,
   MusclePriority,
@@ -336,9 +335,7 @@ export function MesocyclesScreen({
             <Pressable
               key={option}
               style={[styles.optionPill, isActive && styles.optionPillActive]}
-              onPress={() =>
-                handleUpdateStructure({ loadUnit: option as LoadUnit })
-              }
+              onPress={() => handleUpdateStructure({ loadUnit: option })}
             >
               <Text
                 style={[
@@ -412,7 +409,6 @@ export function MesocyclesScreen({
       return <View />;
     }
     const meter = getRecoveryBudgetMeter(wizard.recoveryBudget);
-    const hint = getBudgetStepHint(wizard.recoveryBudget);
 
     return (
       <>
@@ -437,14 +433,6 @@ export function MesocyclesScreen({
               ]}
             />
           </View>
-          <Text
-            style={[
-              styles.budgetHint,
-              meter.isOverBudget && styles.budgetHintOver,
-            ]}
-          >
-            {hint}
-          </Text>
         </View>
 
         {getMusclePriorityRows(wizard.musclePriorities).map((row) => (
@@ -578,16 +566,25 @@ export function MesocyclesScreen({
           </Pressable>
         )}
         {wizard.step === 'Budget' && (
-          <Pressable
-            style={[
-              styles.primaryButton,
-              !wizard.canAdvance && styles.primaryButtonDisabled,
-            ]}
-            disabled={!wizard.canAdvance}
-            onPress={handleAdvanceStep}
-          >
-            <Text style={styles.primaryButtonText}>Next: Exercise Slots →</Text>
-          </Pressable>
+          <>
+            <Pressable
+              style={[
+                styles.primaryButton,
+                !wizard.canAdvance && styles.primaryButtonDisabled,
+              ]}
+              disabled={!wizard.canAdvance}
+              onPress={handleAdvanceStep}
+            >
+              <Text style={styles.primaryButtonText}>
+                Next: Exercise Slots →
+              </Text>
+            </Pressable>
+            {/* One hint line: remaining pts while within budget, the
+                orange block explanation while over. */}
+            <Text style={budgetBlocked ? styles.ctaHint : styles.ctaCaption}>
+              {getBudgetStepHint(wizard.recoveryBudget)}
+            </Text>
+          </>
         )}
         {wizard.step === 'Slots' && (
           <>
@@ -604,11 +601,6 @@ export function MesocyclesScreen({
         )}
         {wizard.step === 'Setup' && setupHint !== null && (
           <Text style={styles.ctaHint}>{setupHint}</Text>
-        )}
-        {budgetBlocked && (
-          <Text style={styles.ctaHint}>
-            {getBudgetStepHint(wizard.recoveryBudget)}
-          </Text>
         )}
       </View>
     </View>
@@ -961,13 +953,6 @@ const styles = StyleSheet.create({
   },
   budgetFillOver: {
     backgroundColor: PALETTE.orange,
-  },
-  budgetHint: {
-    color: PALETTE.muted,
-    fontSize: 12,
-  },
-  budgetHintOver: {
-    color: PALETTE.orange,
   },
   priorityRow: {
     backgroundColor: PALETTE.panel,
