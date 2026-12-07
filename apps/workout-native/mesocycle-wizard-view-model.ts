@@ -1,4 +1,7 @@
 import {
+  DraftScheduledWorkout,
+  EquipmentType,
+  Exercise,
   getPrebuiltSplitTemplate,
   LoadUnit,
   Mesocycle,
@@ -9,6 +12,7 @@ import {
   MusclePriority,
   PREBUILT_TEMPLATE_IDS,
   PrebuiltTemplateId,
+  PrimaryMuscleGroup,
   RecoveryBudgetValidationResult,
 } from '@monorepo/workout-domain';
 import {
@@ -297,3 +301,199 @@ export const MESOCYCLE_WIZARD_LOAD_UNIT_OPTIONS: readonly LoadUnit[] = [
   'lbs',
   'kg',
 ];
+
+// ---------------------------------------------------------------------------
+// Wizard Step 3 — day-by-day Exercise Slots. The engine generated and
+// auto-filled the draft schedule on entry; these mappers shape it into the
+// day pills, the swipeable day panes, and the Save guard's reason.
+// ---------------------------------------------------------------------------
+
+export interface SlotStepDayPill {
+  readonly dayNumber: number;
+  readonly isActive: boolean;
+}
+
+export interface SlotStepDayNav {
+  readonly pills: readonly SlotStepDayPill[];
+  readonly activeDayNumber: number;
+  /** 'Day 2 — Pull Hypertrophy' strip rendered under the day pills. */
+  readonly title: string;
+  readonly canGoPrevious: boolean;
+  readonly canGoNext: boolean;
+}
+
+/**
+ * Day pills plus prev/next arrow gating for the Slots step. The pager is
+ * forward/backward only — no wrap-around — so the arrows disable at the
+ * first and last scheduled Workout.
+ */
+export function getSlotStepDayNav(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  activeDayNumber: number
+): SlotStepDayNav {
+  const dayCount = draftWorkouts.length;
+  const clampedDayNumber =
+    dayCount === 0 ? 1 : Math.min(Math.max(activeDayNumber, 1), dayCount);
+
+  const activeWorkout = draftWorkouts.find(
+    (day) => day.dayNumber === clampedDayNumber
+  );
+
+  return {
+    pills: draftWorkouts.map((day) => ({
+      dayNumber: day.dayNumber,
+      isActive: day.dayNumber === clampedDayNumber,
+    })),
+    activeDayNumber: clampedDayNumber,
+    title: activeWorkout
+      ? `Day ${clampedDayNumber} — ${activeWorkout.label}`
+      : '',
+    canGoPrevious: clampedDayNumber > 1,
+    canGoNext: clampedDayNumber < dayCount,
+  };
+}
+
+/**
+ * Settled horizontal-pager offset → day number. The pager is one pane per
+ * scheduled Workout, so the settled page index plus one is the day number,
+ * clamped so rubber-banding past either end can never leave the range.
+ */
+export function getSlotStepDayNumberForScrollOffset(
+  offsetX: number,
+  paneWidth: number,
+  dayCount: number
+): number {
+  if (dayCount <= 1 || paneWidth <= 0) {
+    return 1;
+  }
+  const pageNumber = Math.round(offsetX / paneWidth) + 1;
+  return Math.min(Math.max(pageNumber, 1), dayCount);
+}
+
+export interface SlotStepSlotCard {
+  readonly slotId: string;
+  readonly orderIndex: number;
+  readonly muscleGroup: PrimaryMuscleGroup;
+  readonly exerciseId: string | null;
+  readonly exerciseName: string | null;
+  readonly equipmentType: EquipmentType | null;
+  readonly week1SetCount: number;
+  readonly deloadSetCount: number;
+  readonly setCountsLabel: string;
+  readonly isEmpty: boolean;
+}
+
+/**
+ * Render-ready slot cards for one day pane. The engine owns the slot data
+ * (order, planned set counts, muscle target); this resolves each slot's
+ * Exercise name and Equipment Type from the catalog and formats the planned
+ * set counts. A slot without an Exercise keeps its muscle target and set
+ * counts but renders as the empty variant.
+ */
+export function getSlotStepSlotCards(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  dayNumber: number,
+  exercises: readonly Exercise[]
+): readonly SlotStepSlotCard[] {
+  const day = draftWorkouts.find((workout) => workout.dayNumber === dayNumber);
+  if (!day) {
+    return [];
+  }
+
+  return day.slots.map((slot) => {
+    const exercise =
+      slot.exerciseId === null
+        ? undefined
+        : exercises.find((candidate) => candidate.id === slot.exerciseId);
+
+    return {
+      slotId: slot.id,
+      orderIndex: slot.orderIndex,
+      muscleGroup: slot.muscleGroup,
+      exerciseId: slot.exerciseId,
+      exerciseName: exercise?.name ?? null,
+      equipmentType: exercise?.equipmentType ?? null,
+      week1SetCount: slot.week1SetCount,
+      deloadSetCount: slot.deloadSetCount,
+      setCountsLabel: `Week 1: ${slot.week1SetCount} sets • Deload: ${slot.deloadSetCount} sets`,
+      isEmpty: slot.exerciseId === null,
+    };
+  });
+}
+
+export type SlotStepReplaceScope = PrimaryMuscleGroup | 'All';
+
+/**
+ * Quick-pick chips rendered directly on an empty slot card before the
+ * "more" chip opens the full replace sheet.
+ */
+export const SLOT_STEP_INLINE_CHOICE_LIMIT = 4;
+
+/**
+ * The replace flow's Exercise list. The engine's exercise choices are the
+ * full catalog filtered by the active Equipment Profile — this view only
+ * scopes them by Muscle Group (the slot's own group by default). The
+ * engine's replace operation accepts any catalog Exercise, so keeping the
+ * 'All' scope reachable is what lets a replacement realign the slot's
+ * Primary Muscle Group.
+ */
+export function getSlotStepReplaceChoices(
+  exerciseChoices: readonly Exercise[],
+  scope: SlotStepReplaceScope
+): readonly Exercise[] {
+  return scope === 'All'
+    ? exerciseChoices
+    : exerciseChoices.filter(
+        (exercise) => exercise.primaryMuscleGroup === scope
+      );
+}
+
+export interface SlotStepReplaceScopeOption {
+  readonly scope: SlotStepReplaceScope;
+  readonly label: string;
+  readonly isActive: boolean;
+}
+
+export function getSlotStepReplaceScopeOptions(
+  activeScope: SlotStepReplaceScope
+): readonly SlotStepReplaceScopeOption[] {
+  const scopes: readonly SlotStepReplaceScope[] = ['All', ...MUSCLE_GROUPS];
+  return scopes.map((scope) => ({
+    scope,
+    label: scope === 'All' ? 'All Muscle Groups' : scope,
+    isActive: scope === activeScope,
+  }));
+}
+
+/**
+ * Why the Save action is disabled on the Slots step, or null when every
+ * slot holds an Exercise. The guard itself is the engine's canSave (and
+ * saveMesocycle throws on the same condition) — this only voices it.
+ *
+ * The block is deliberate rather than a Save-time auto-fill: the engine
+ * already auto-filled every slot on entry, so a slot still without an
+ * Exercise means the active Equipment Profile filters out the entire
+ * catalog for that Muscle Group. Filling it again cannot fix that — the
+ * user must deliberately pick an Exercise (widening the muscle scope if
+ * needed) or remove the slot.
+ */
+export function getSlotsStepSaveHint(
+  draftWorkouts: readonly DraftScheduledWorkout[]
+): string | null {
+  let unfilledSlotCount = 0;
+  for (const day of draftWorkouts) {
+    for (const slot of day.slots) {
+      if (slot.exerciseId === null) {
+        unfilledSlotCount += 1;
+      }
+    }
+  }
+
+  if (unfilledSlotCount === 0) {
+    return null;
+  }
+  if (unfilledSlotCount === 1) {
+    return '1 Exercise Slot still needs an Exercise — fill or remove it.';
+  }
+  return `${unfilledSlotCount} Exercise Slots still need an Exercise — fill or remove them.`;
+}

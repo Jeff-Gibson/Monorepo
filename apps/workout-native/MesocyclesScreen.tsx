@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
+  ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import {
   EquipmentProfile,
@@ -14,6 +19,7 @@ import {
   MuscleGroup,
   MusclePriority,
   PrebuiltTemplateId,
+  PrimaryMuscleGroup,
 } from '@monorepo/workout-domain';
 import {
   EquipmentProfileRepository,
@@ -22,8 +28,12 @@ import {
 } from '@monorepo/workout-data-access/core';
 import {
   advanceMesocycleBuilderStep,
+  getMesocycleBuilderExerciseChoices,
   MesocycleBuilderState,
   MesocycleBuilderStructure,
+  removeMesocycleBuilderExerciseSlot,
+  replaceMesocycleBuilderSlotExercise,
+  saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
   updateMesocycleBuilderStructure,
@@ -36,6 +46,12 @@ import {
   getRecoveryBudgetMeter,
   getSetupChoiceCards,
   getSetupStepHint,
+  getSlotStepDayNav,
+  getSlotStepDayNumberForScrollOffset,
+  getSlotStepReplaceChoices,
+  getSlotStepReplaceScopeOptions,
+  getSlotStepSlotCards,
+  getSlotsStepSaveHint,
   getWizardStepTabs,
   MESOCYCLE_WIZARD_LOAD_UNIT_OPTIONS,
   MESOCYCLE_WIZARD_MICROCYCLE_COUNT_OPTIONS,
@@ -43,6 +59,9 @@ import {
   MUSCLE_PRIORITY_SEGMENT_OPTIONS,
   SetupChoiceCard,
   SetupChoiceSelection,
+  SLOT_STEP_INLINE_CHOICE_LIMIT,
+  SlotStepReplaceScope,
+  SlotStepSlotCard,
 } from './mesocycle-wizard-view-model';
 
 export interface MesocyclesScreenProps {
@@ -68,11 +87,31 @@ const PALETTE = {
   headLine: '#202620',
   limeSoft: 'rgba(166, 180, 155, 0.08)',
   limeFaint: 'rgba(166, 180, 155, 0.04)',
+  chipLine: '#596252',
+  chipFill: 'rgba(166, 180, 155, 0.07)',
+  removeBg: '#211814',
+  removeLine: '#45352e',
+  modalBg: '#202521',
+  modalLine: '#3a443a',
+  backdrop: 'rgba(3, 5, 4, 0.79)',
 } as const;
 
 interface WizardAssets {
   readonly exercises: readonly Exercise[];
   readonly equipmentProfile: EquipmentProfile | null;
+}
+
+/**
+ * The Exercise Slot the replace sheet is editing. The sheet's muscle scope
+ * starts at the slot's own Primary Muscle Group; widening to All Muscle
+ * Groups keeps the engine's realignment law reachable (a replacement from
+ * another muscle retargets the slot).
+ */
+interface ReplaceTargetSlot {
+  readonly dayNumber: number;
+  readonly slotId: string;
+  readonly muscleGroup: PrimaryMuscleGroup;
+  readonly exerciseName: string | null;
 }
 
 export function MesocyclesScreen({
@@ -84,6 +123,15 @@ export function MesocyclesScreen({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<MesocycleBuilderState | null>(null);
   const [wizardAssets, setWizardAssets] = useState<WizardAssets | null>(null);
+  const [slotsDayNumber, setSlotsDayNumber] = useState(1);
+  const [replaceTarget, setReplaceTarget] = useState<ReplaceTargetSlot | null>(
+    null
+  );
+  const [replaceScope, setReplaceScope] = useState<SlotStepReplaceScope>('All');
+  const [isSavingMesocycle, setIsSavingMesocycle] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const slotsPagerRef = useRef<ScrollViewInstance>(null);
+  const { width: windowWidth } = useWindowDimensions();
 
   const loadMesocycles = useCallback(async () => {
     try {
@@ -126,6 +174,7 @@ export function MesocyclesScreen({
   const handleOpenWizard = async (): Promise<void> => {
     try {
       setLoadError(null);
+      setSaveError(null);
       const [exercises, equipmentProfile] = await Promise.all([
         exerciseRepository.listAll(),
         equipmentProfileRepository.getActiveProfile(),
@@ -196,11 +245,111 @@ export function MesocyclesScreen({
     if (wizard === null) {
       return;
     }
-    setWizard(advanceMesocycleBuilderStep(wizard));
+    const next = advanceMesocycleBuilderStep(wizard);
+    setWizard(next);
+    // Entering Slots regenerates the draft from the current structure and
+    // Muscle Priorities, so day navigation restarts at Day 1.
+    if (next.step === 'Slots') {
+      setSlotsDayNumber(1);
+    }
+  };
+
+  const goToSlotsDay = (dayNumber: number): void => {
+    setSlotsDayNumber(dayNumber);
+    slotsPagerRef.current?.scrollTo({
+      x: (dayNumber - 1) * windowWidth,
+      animated: true,
+    });
+  };
+
+  const handleSlotsPagerSettle = (
+    event: NativeSyntheticEvent<NativeScrollEvent>
+  ): void => {
+    if (wizard === null) {
+      return;
+    }
+    setSlotsDayNumber(
+      getSlotStepDayNumberForScrollOffset(
+        event.nativeEvent.contentOffset.x,
+        windowWidth,
+        wizard.draftWorkouts.length
+      )
+    );
+  };
+
+  const handleRemoveSlot = (dayNumber: number, slotId: string): void => {
+    if (wizard === null) {
+      return;
+    }
+    // Remove-and-leave-out: the engine drops the slot outright and
+    // compacts the remaining orderIndex.
+    setWizard(
+      removeMesocycleBuilderExerciseSlot(wizard, { dayNumber, slotId })
+    );
+  };
+
+  const applySlotExercise = (
+    dayNumber: number,
+    slotId: string,
+    exerciseId: string
+  ): void => {
+    if (wizard === null) {
+      return;
+    }
+    setWizard(
+      replaceMesocycleBuilderSlotExercise(wizard, {
+        dayNumber,
+        slotId,
+        exerciseId,
+      })
+    );
+  };
+
+  const openReplaceSheet = (target: ReplaceTargetSlot): void => {
+    setReplaceTarget(target);
+    setReplaceScope(target.muscleGroup);
+  };
+
+  const handleChooseReplacement = (exerciseId: string): void => {
+    if (replaceTarget === null) {
+      return;
+    }
+    applySlotExercise(
+      replaceTarget.dayNumber,
+      replaceTarget.slotId,
+      exerciseId
+    );
+    setReplaceTarget(null);
+  };
+
+  const handleSaveMesocycle = async (): Promise<void> => {
+    if (wizard === null || isSavingMesocycle) {
+      return;
+    }
+    try {
+      setIsSavingMesocycle(true);
+      setSaveError(null);
+      // The engine materializes (and throws on any slot without an
+      // Exercise — canSave already gates the button); the repository
+      // persists the whole aggregate on-device.
+      const mesocycle = saveMesocycle(wizard);
+      await mesocycleRepository.create(mesocycle);
+      setWizard(null);
+      setReplaceTarget(null);
+      await loadMesocycles();
+    } catch (err: unknown) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Failed to save the Mesocycle.'
+      );
+    } finally {
+      setIsSavingMesocycle(false);
+    }
   };
 
   const handleCloseWizard = (): void => {
     setWizard(null);
+    setReplaceTarget(null);
+    setSaveError(null);
   };
 
   const renderOverview = (): React.ReactElement => (
@@ -471,34 +620,276 @@ export function MesocyclesScreen({
   };
 
   // ---------------------------------------------------------------------
-  // JEF-35 STEP 3 STUB — the Exercise Slots pane is intentionally a
-  // placeholder. The follow-up ticket replaces renderSlotsStep entirely:
-  // day pills with swipeable day panes, slot cards with remove/replace
-  // (removeMesocycleBuilderExerciseSlot / replaceMesocycleBuilderSlotExercise),
-  // and the Save flow (saveMesocycle + mesocycleRepository.create). The
-  // wizard routing above already reaches this pane, and the engine has
-  // generated and auto-filled the draft schedule on entry.
+  // Step 3 — day-by-day Exercise Slots. Day pills / prev-next arrows /
+  // horizontal paging all drive one activeDayNumber; every pane renders
+  // its own slot cards. All slot operations run through the engine.
   // ---------------------------------------------------------------------
+  const renderSlotCard = (
+    dayNumber: number,
+    card: SlotStepSlotCard,
+    exerciseChoices: readonly Exercise[]
+  ): React.ReactElement => {
+    const openSheet = (): void => {
+      openReplaceSheet({
+        dayNumber,
+        slotId: card.slotId,
+        muscleGroup: card.muscleGroup,
+        exerciseName: card.exerciseName,
+      });
+    };
+
+    if (card.isEmpty) {
+      // Empty slots offer the same filtered choices as replacements:
+      // quick-pick chips scoped to the slot's Muscle Group, plus the
+      // sheet for the full Equipment Profile-filtered catalog.
+      const scopedChoices = getSlotStepReplaceChoices(
+        exerciseChoices,
+        card.muscleGroup
+      );
+      const inlineChoices = scopedChoices.slice(
+        0,
+        SLOT_STEP_INLINE_CHOICE_LIMIT
+      );
+      const remainingCount = scopedChoices.length - inlineChoices.length;
+
+      return (
+        <View key={card.slotId} style={[styles.slotCard, styles.slotCardEmpty]}>
+          <Text style={styles.slotMuscle}>{card.muscleGroup} — Empty Slot</Text>
+          <Text style={styles.slotEquip}>{card.setCountsLabel}</Text>
+          <View style={styles.replaceChips}>
+            {inlineChoices.map((exercise) => (
+              <Pressable
+                key={exercise.id}
+                style={styles.replaceChip}
+                onPress={() =>
+                  applySlotExercise(dayNumber, card.slotId, exercise.id)
+                }
+              >
+                <Text style={styles.replaceChipText}>
+                  + {exercise.name} ({exercise.equipmentType})
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable style={styles.replaceChip} onPress={openSheet}>
+              <Text style={styles.replaceChipText}>
+                {remainingCount > 0
+                  ? `+ ${remainingCount} more…`
+                  : 'More Exercises…'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View key={card.slotId} style={styles.slotCard}>
+        <View style={styles.slotTop}>
+          <View style={styles.slotHeading}>
+            <Text style={styles.slotMuscle}>{card.muscleGroup}</Text>
+            <Text style={styles.slotName}>{card.exerciseName}</Text>
+          </View>
+          <Pressable
+            style={styles.removeButton}
+            onPress={() => handleRemoveSlot(dayNumber, card.slotId)}
+            accessibilityLabel="Remove Exercise"
+          >
+            <Text style={styles.removeButtonText}>✕</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.slotEquip}>
+          {card.equipmentType} • {card.setCountsLabel}
+        </Text>
+        <Pressable style={styles.replaceChip} onPress={openSheet}>
+          <Text style={styles.replaceChipText}>Replace Exercise</Text>
+        </Pressable>
+      </View>
+    );
+  };
+
   const renderSlotsStep = (): React.ReactElement => {
     if (wizard === null) {
       return <View />;
     }
-    const slotCount = wizard.draftWorkouts.reduce(
-      (total, day) => total + day.slots.length,
-      0
+    const dayNav = getSlotStepDayNav(wizard.draftWorkouts, slotsDayNumber);
+    const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
+
+    return (
+      <View style={styles.slotsStep}>
+        <View style={styles.dayNavBar}>
+          <Pressable
+            style={[
+              styles.iconButton,
+              !dayNav.canGoPrevious && styles.iconButtonDisabled,
+            ]}
+            disabled={!dayNav.canGoPrevious}
+            onPress={() => goToSlotsDay(dayNav.activeDayNumber - 1)}
+            accessibilityLabel="Previous Day"
+          >
+            <Text style={styles.iconButtonText}>‹</Text>
+          </Pressable>
+          <ScrollView
+            style={styles.dayPills}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.dayPillsContent}
+          >
+            {dayNav.pills.map((pill) => (
+              <Pressable
+                key={pill.dayNumber}
+                style={[styles.dayPill, pill.isActive && styles.dayPillActive]}
+                onPress={() => goToSlotsDay(pill.dayNumber)}
+              >
+                <Text
+                  style={[
+                    styles.dayPillText,
+                    pill.isActive && styles.dayPillTextActive,
+                  ]}
+                >
+                  {pill.dayNumber}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <Pressable
+            style={[
+              styles.iconButton,
+              !dayNav.canGoNext && styles.iconButtonDisabled,
+            ]}
+            disabled={!dayNav.canGoNext}
+            onPress={() => goToSlotsDay(dayNav.activeDayNumber + 1)}
+            accessibilityLabel="Next Day"
+          >
+            <Text style={styles.iconButtonText}>›</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.dayTitleStrip}>{dayNav.title}</Text>
+
+        <ScrollView
+          ref={slotsPagerRef}
+          style={styles.slotsPager}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={handleSlotsPagerSettle}
+        >
+          {wizard.draftWorkouts.map((day) => (
+            <View
+              key={day.dayNumber}
+              style={[styles.dayPane, { width: windowWidth }]}
+            >
+              <ScrollView contentContainerStyle={styles.dayPaneBody}>
+                {day.slots.length === 0 ? (
+                  <View style={styles.dayEmptyCard}>
+                    <Text style={styles.dayEmptyText}>
+                      Every Exercise Slot was removed from this Workout.
+                    </Text>
+                  </View>
+                ) : (
+                  getSlotStepSlotCards(
+                    wizard.draftWorkouts,
+                    day.dayNumber,
+                    wizard.exercises
+                  ).map((card) =>
+                    renderSlotCard(day.dayNumber, card, exerciseChoices)
+                  )
+                )}
+              </ScrollView>
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const renderReplaceSheet = (): React.ReactElement | null => {
+    if (wizard === null || replaceTarget === null) {
+      return null;
+    }
+    const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
+    const scopedChoices = getSlotStepReplaceChoices(
+      exerciseChoices,
+      replaceScope
     );
 
     return (
-      <View style={styles.stubCard}>
-        <Text style={styles.stubTitle}>3. Slots — Exercise Slots</Text>
-        <Text style={styles.stubBody}>
-          Draft ready: {wizard.draftWorkouts.length} Days • {slotCount} Exercise
-          Slots.
-        </Text>
-        <Text style={styles.stubBody}>
-          The Exercise Slots editor and Save arrive in the next update.
-        </Text>
-      </View>
+      <Modal
+        visible
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReplaceTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.replaceSheetCard}>
+            <Text style={styles.replaceSheetTitle}>
+              {replaceTarget.exerciseName === null
+                ? 'Choose Exercise'
+                : 'Replace Exercise'}
+            </Text>
+            <Text style={styles.replaceSheetSubtitle}>
+              Day {replaceTarget.dayNumber} • {replaceTarget.muscleGroup}
+              {replaceTarget.exerciseName === null
+                ? ' — Empty Slot'
+                : ` — ${replaceTarget.exerciseName}`}
+            </Text>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.replaceScopeRow}
+            >
+              {getSlotStepReplaceScopeOptions(replaceScope).map((option) => (
+                <Pressable
+                  key={option.scope}
+                  style={[
+                    styles.optionPill,
+                    option.isActive && styles.optionPillActive,
+                  ]}
+                  onPress={() => setReplaceScope(option.scope)}
+                >
+                  <Text
+                    style={[
+                      styles.optionPillText,
+                      option.isActive && styles.optionPillTextActive,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <ScrollView
+              style={styles.replaceList}
+              contentContainerStyle={styles.replaceListBody}
+            >
+              {scopedChoices.length === 0 ? (
+                <Text style={styles.replaceEmptyText}>
+                  {replaceScope === 'All'
+                    ? 'No Exercises match the active Equipment Profile.'
+                    : `No ${replaceScope} Exercises match the active Equipment Profile — try All Muscle Groups.`}
+                </Text>
+              ) : (
+                scopedChoices.map((exercise) => (
+                  <Pressable
+                    key={exercise.id}
+                    style={styles.replaceOptionRow}
+                    onPress={() => handleChooseReplacement(exercise.id)}
+                  >
+                    <Text style={styles.replaceOptionName}>
+                      {exercise.name}
+                    </Text>
+                    <Text style={styles.replaceOptionDetail}>
+                      {exercise.primaryMuscleGroup} • {exercise.equipmentType}
+                    </Text>
+                  </Pressable>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     );
   };
 
@@ -509,14 +900,22 @@ export function MesocyclesScreen({
   const setupHint = getSetupStepHint(wizard.structureValidation);
   const budgetBlocked =
     wizard.step === 'Budget' && !wizard.recoveryBudget.isWithinBudget;
+  const slotsSaveHint =
+    wizard.step === 'Slots' ? getSlotsStepSaveHint(wizard.draftWorkouts) : null;
 
-  let stepPane: React.ReactElement;
-  if (wizard.step === 'Setup') {
-    stepPane = renderSetupStep();
-  } else if (wizard.step === 'Budget') {
-    stepPane = renderBudgetStep();
+  // The Slots step owns its layout (day nav + horizontal pager fill the
+  // remaining height); the other steps scroll vertically as before.
+  let wizardBody: React.ReactElement;
+  if (wizard.step === 'Slots') {
+    wizardBody = renderSlotsStep();
   } else {
-    stepPane = renderSlotsStep();
+    const stepPane =
+      wizard.step === 'Setup' ? renderSetupStep() : renderBudgetStep();
+    wizardBody = (
+      <ScrollView contentContainerStyle={styles.wizardBody}>
+        {stepPane}
+      </ScrollView>
+    );
   }
 
   return (
@@ -546,9 +945,7 @@ export function MesocyclesScreen({
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={styles.wizardBody}>
-        {stepPane}
-      </ScrollView>
+      {wizardBody}
 
       <View style={styles.ctaWrap}>
         {wizard.step === 'Setup' && (
@@ -589,20 +986,35 @@ export function MesocyclesScreen({
         {wizard.step === 'Slots' && (
           <>
             <Pressable
-              style={[styles.primaryButton, styles.primaryButtonDisabled]}
-              disabled
+              style={[
+                styles.primaryButton,
+                (!wizard.canSave || isSavingMesocycle) &&
+                  styles.primaryButtonDisabled,
+              ]}
+              disabled={!wizard.canSave || isSavingMesocycle}
+              onPress={() => void handleSaveMesocycle()}
             >
-              <Text style={styles.primaryButtonText}>Save Mesocycle</Text>
+              <Text style={styles.primaryButtonText}>
+                {isSavingMesocycle ? 'Saving…' : 'Save Mesocycle'}
+              </Text>
             </Pressable>
-            <Text style={styles.ctaCaption}>
-              Save unlocks with the Exercise Slots editor (next update).
-            </Text>
+            {/* The engine's canSave is the guard; the hint only voices
+                why it is off. A failed repository write surfaces here
+                too. */}
+            {saveError !== null && (
+              <Text style={styles.ctaHint}>{saveError}</Text>
+            )}
+            {saveError === null && slotsSaveHint !== null && (
+              <Text style={styles.ctaHint}>{slotsSaveHint}</Text>
+            )}
           </>
         )}
         {wizard.step === 'Setup' && setupHint !== null && (
           <Text style={styles.ctaHint}>{setupHint}</Text>
         )}
       </View>
+
+      {renderReplaceSheet()}
     </View>
   );
 }
@@ -995,27 +1407,227 @@ const styles = StyleSheet.create({
     color: PALETTE.lime,
   },
 
-  // Step 3 stub
-  stubCard: {
+  // Step 3 — day nav, swipeable day panes, Exercise Slot cards
+  slotsStep: {
+    flex: 1,
+  },
+  dayNavBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexGrow: 0,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  dayPills: {
+    flex: 1,
+  },
+  dayPillsContent: {
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayPill: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.panel,
+    borderColor: PALETTE.line,
+    borderWidth: 1,
+    borderRadius: 11,
+  },
+  dayPillActive: {
+    backgroundColor: PALETTE.btnFill,
+    borderColor: PALETTE.btnFill,
+  },
+  dayPillText: {
+    color: PALETTE.muted,
+    fontFamily: 'monospace',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dayPillTextActive: {
+    color: PALETTE.btnInk,
+  },
+  dayTitleStrip: {
+    color: PALETTE.text,
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+    flexGrow: 0,
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  slotsPager: {
+    flex: 1,
+  },
+  dayPane: {
+    flex: 1,
+  },
+  dayPaneBody: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 14,
+    gap: 9,
+  },
+  dayEmptyCard: {
     borderStyle: 'dashed',
     borderWidth: 1,
-    borderColor: '#596252',
+    borderColor: PALETTE.chipLine,
     backgroundColor: PALETTE.limeFaint,
     borderRadius: 14,
     padding: 20,
     alignItems: 'center',
-    gap: 8,
   },
-  stubTitle: {
-    color: PALETTE.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  stubBody: {
+  dayEmptyText: {
     color: PALETTE.muted,
     fontSize: 12,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  slotCard: {
+    backgroundColor: PALETTE.panel,
+    borderColor: PALETTE.line,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  slotCardEmpty: {
+    borderStyle: 'dashed',
+    borderColor: PALETTE.chipLine,
+    backgroundColor: PALETTE.limeFaint,
+    justifyContent: 'center',
+  },
+  slotTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  slotHeading: {
+    flexShrink: 1,
+    gap: 3,
+  },
+  slotMuscle: {
+    color: PALETTE.lime,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  slotName: {
+    color: PALETTE.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  slotEquip: {
+    color: PALETTE.muted,
+    fontSize: 11,
+  },
+  removeButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.removeBg,
+    borderColor: PALETTE.removeLine,
+    borderWidth: 1,
+    borderRadius: 12,
+  },
+  removeButtonText: {
+    color: PALETTE.orange,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  replaceChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  replaceChip: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  replaceChipText: {
+    color: PALETTE.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+
+  // Step 3 — replace sheet (Choose / Replace Exercise)
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: PALETTE.backdrop,
+    justifyContent: 'center',
+    padding: 16,
+  },
+  replaceSheetCard: {
+    backgroundColor: PALETTE.modalBg,
+    borderColor: PALETTE.modalLine,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
+    gap: 10,
+    maxHeight: '82%',
+  },
+  replaceSheetTitle: {
+    color: PALETTE.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  replaceSheetSubtitle: {
+    color: PALETTE.muted,
+    fontSize: 12,
+  },
+  replaceScopeRow: {
+    gap: 6,
+    paddingVertical: 2,
+  },
+  replaceList: {
+    flexGrow: 0,
+  },
+  replaceListBody: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  replaceOptionRow: {
+    backgroundColor: PALETTE.panel,
+    borderColor: PALETTE.line,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 3,
+  },
+  replaceOptionName: {
+    color: PALETTE.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  replaceOptionDetail: {
+    color: PALETTE.muted,
+    fontSize: 11,
+  },
+  replaceEmptyText: {
+    color: PALETTE.dim,
+    fontSize: 12,
+    lineHeight: 18,
+    paddingVertical: 12,
+  },
+  iconButtonDisabled: {
+    opacity: 0.45,
   },
 
   // Bottom CTA
