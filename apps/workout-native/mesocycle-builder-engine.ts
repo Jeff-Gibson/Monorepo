@@ -19,7 +19,6 @@ import {
   RecoveryBudgetValidationResult,
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
-  SEEDED_EXERCISES,
   validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 
@@ -95,6 +94,25 @@ interface MesocycleBuilderCoreState {
   readonly equipmentProfile: EquipmentProfile | null;
 }
 
+/**
+ * Every Exercise Slot still without an Exercise, as day/slot refs in
+ * schedule order. One scan backs every gate that cares: canSave,
+ * saveMesocycle's refusal, and the Slots step's save hint.
+ */
+export function findUnfilledSlots(
+  draftWorkouts: readonly DraftScheduledWorkout[]
+): readonly MesocycleBuilderSlotRef[] {
+  const unfilledSlots: MesocycleBuilderSlotRef[] = [];
+  for (const day of draftWorkouts) {
+    for (const slot of day.slots) {
+      if (slot.exerciseId === null) {
+        unfilledSlots.push({ dayNumber: day.dayNumber, slotId: slot.id });
+      }
+    }
+  }
+  return unfilledSlots;
+}
+
 function validateMesocycleBuilderStructure(
   structure: MesocycleBuilderStructure
 ): MesocycleBuilderStructureValidation {
@@ -133,9 +151,7 @@ function assembleMesocycleBuilderState(
     structureValidation.isValid &&
     recoveryBudget.isWithinBudget &&
     core.draftWorkouts.length > 0 &&
-    core.draftWorkouts.every((day) =>
-      day.slots.every((slot) => slot.exerciseId !== null)
-    );
+    findUnfilledSlots(core.draftWorkouts).length === 0;
 
   return {
     ...core,
@@ -151,7 +167,7 @@ export interface StartMesocycleBuilderInput {
   readonly structure?: Partial<MesocycleBuilderStructure>;
   readonly templateId?: PrebuiltTemplateId;
   readonly sourceMesocycle?: Mesocycle;
-  readonly exercises?: readonly Exercise[];
+  readonly exercises: readonly Exercise[];
   readonly equipmentProfile?: EquipmentProfile | null;
 }
 
@@ -212,7 +228,7 @@ export function startMesocycleBuilder(
     musclePriorities,
     draftWorkouts: [],
     seededPrescriptionsByExerciseId,
-    exercises: input.exercises ?? SEEDED_EXERCISES,
+    exercises: input.exercises,
     equipmentProfile: input.equipmentProfile ?? null,
   });
 }
@@ -359,15 +375,11 @@ export function saveMesocycle(
     );
   }
 
-  const unfilledSlotLabels: string[] = [];
-  for (const day of state.draftWorkouts) {
-    for (const slot of day.slots) {
-      if (slot.exerciseId === null) {
-        unfilledSlotLabels.push(`day ${day.dayNumber}, slot ${slot.id}`);
-      }
-    }
-  }
-  if (unfilledSlotLabels.length > 0) {
+  const unfilledSlots = findUnfilledSlots(state.draftWorkouts);
+  if (unfilledSlots.length > 0) {
+    const unfilledSlotLabels = unfilledSlots.map(
+      (slot) => `day ${slot.dayNumber}, slot ${slot.slotId}`
+    );
     throw new Error(
       `Cannot Save: slots without an Exercise remain (${unfilledSlotLabels.join('; ')})`
     );

@@ -3,6 +3,7 @@ import {
   createCustomExercise,
   createDefaultEquipmentProfile,
   createMaterializedMesocycle,
+  DraftScheduledWorkout,
   getDefaultMusclePriorities,
   Mesocycle,
   SEEDED_EXERCISES,
@@ -10,6 +11,7 @@ import {
 } from '@monorepo/workout-domain';
 import {
   advanceMesocycleBuilderStep,
+  findUnfilledSlots,
   getMesocycleBuilderExerciseChoices,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
@@ -56,7 +58,10 @@ function makeLoggedSourceMesocycle(): LoggedSourceMesocycle {
 describe('mesocycle builder engine', () => {
   describe('start methods', () => {
     it('Custom starts from all-Maintain defaults at the Setup step', () => {
-      const state = startMesocycleBuilder({ startMethod: 'CustomPriorities' });
+      const state = startMesocycleBuilder({
+        startMethod: 'CustomPriorities',
+        exercises: SEEDED_EXERCISES,
+      });
 
       expect(state.step).toBe('Setup');
       expect(state.startMethod).toBe('CustomPriorities');
@@ -76,6 +81,7 @@ describe('mesocycle builder engine', () => {
       const state = startMesocycleBuilder({
         startMethod: 'PrebuiltTemplate',
         templateId: 'UpperLower',
+        exercises: SEEDED_EXERCISES,
       });
 
       expect(state.step).toBe('Setup');
@@ -96,6 +102,7 @@ describe('mesocycle builder engine', () => {
         startMethod: 'PrebuiltTemplate',
         templateId: 'FullBody',
         structure: { workoutsPerWeek: 6, microcycleCount: 8, loadUnit: 'kg' },
+        exercises: SEEDED_EXERCISES,
       });
 
       expect(state.structure.workoutsPerWeek).toBe(6);
@@ -105,7 +112,10 @@ describe('mesocycle builder engine', () => {
 
     it('rejects a Prebuilt Template start without a templateId', () => {
       expect(() =>
-        startMesocycleBuilder({ startMethod: 'PrebuiltTemplate' })
+        startMesocycleBuilder({
+          startMethod: 'PrebuiltTemplate',
+          exercises: SEEDED_EXERCISES,
+        })
       ).toThrow(/Prebuilt Template.*templateId/i);
     });
 
@@ -114,6 +124,7 @@ describe('mesocycle builder engine', () => {
       const state = startMesocycleBuilder({
         startMethod: 'ClonePreviousMesocycle',
         sourceMesocycle: source.mesocycle,
+        exercises: SEEDED_EXERCISES,
       });
 
       expect(state.step).toBe('Setup');
@@ -130,7 +141,10 @@ describe('mesocycle builder engine', () => {
 
     it('rejects a Clone Previous start without a source Mesocycle', () => {
       expect(() =>
-        startMesocycleBuilder({ startMethod: 'ClonePreviousMesocycle' })
+        startMesocycleBuilder({
+          startMethod: 'ClonePreviousMesocycle',
+          exercises: SEEDED_EXERCISES,
+        })
       ).toThrow(/Clone Previous.*source Mesocycle/i);
     });
   });
@@ -139,6 +153,7 @@ describe('mesocycle builder engine', () => {
     it('validates name, workouts per week (2-6), and microcycle count (4-8)', () => {
       const started = startMesocycleBuilder({
         startMethod: 'CustomPriorities',
+        exercises: SEEDED_EXERCISES,
       });
 
       const named = updateMesocycleBuilderStructure(started, {
@@ -185,6 +200,7 @@ describe('mesocycle builder engine', () => {
       const started = startMesocycleBuilder({
         startMethod: 'PrebuiltTemplate',
         templateId: 'UpperLower',
+        exercises: SEEDED_EXERCISES,
       });
 
       const state = updateMesocycleBuilderStructure(started, {
@@ -205,7 +221,10 @@ describe('mesocycle builder engine', () => {
   describe('Recovery Budget', () => {
     it('revalidates used and remaining points across all 14 Muscle Groups', () => {
       const started = updateMesocycleBuilderStructure(
-        startMesocycleBuilder({ startMethod: 'CustomPriorities' }),
+        startMesocycleBuilder({
+          startMethod: 'CustomPriorities',
+          exercises: SEEDED_EXERCISES,
+        }),
         { name: 'Winter Block' }
       );
 
@@ -242,7 +261,10 @@ describe('mesocycle builder engine', () => {
   describe('wizard flow', () => {
     it('advances Setup → Budget → Slots with the state each step needs', () => {
       const setup = updateMesocycleBuilderStructure(
-        startMesocycleBuilder({ startMethod: 'CustomPriorities' }),
+        startMesocycleBuilder({
+          startMethod: 'CustomPriorities',
+          exercises: SEEDED_EXERCISES,
+        }),
         { name: 'Winter Block', workoutsPerWeek: 3, microcycleCount: 5 }
       );
       expect(setup.canAdvance).toBe(true);
@@ -275,6 +297,7 @@ describe('mesocycle builder engine', () => {
     it('blocks advancing from Setup while structure inputs are invalid', () => {
       const unnamed = startMesocycleBuilder({
         startMethod: 'CustomPriorities',
+        exercises: SEEDED_EXERCISES,
       });
       expect(unnamed.structureValidation.isValid).toBe(false);
       expect(unnamed.canAdvance).toBe(false);
@@ -287,7 +310,10 @@ describe('mesocycle builder engine', () => {
     it('blocks advancing from Budget while over budget, then passes once corrected', () => {
       const budget = advanceMesocycleBuilderStep(
         updateMesocycleBuilderStructure(
-          startMesocycleBuilder({ startMethod: 'CustomPriorities' }),
+          startMesocycleBuilder({
+            startMethod: 'CustomPriorities',
+            exercises: SEEDED_EXERCISES,
+          }),
           { name: 'Winter Block' }
         )
       );
@@ -326,6 +352,7 @@ describe('mesocycle builder engine', () => {
             startMesocycleBuilder({
               startMethod: 'CustomPriorities',
               equipmentProfile: dumbbellsAndCables,
+              exercises: SEEDED_EXERCISES,
             }),
             { name: 'Winter Block', workoutsPerWeek: 4 }
           )
@@ -371,6 +398,7 @@ describe('mesocycle builder engine', () => {
               startMethod: 'PrebuiltTemplate',
               templateId: 'UpperLower',
               equipmentProfile,
+              exercises: SEEDED_EXERCISES,
             }),
             { name: 'Winter Block' }
           )
@@ -459,6 +487,76 @@ describe('mesocycle builder engine', () => {
     });
   });
 
+  describe('unfilled slot scan', () => {
+    it('lists every slot without an Exercise as a day/slot ref in schedule order', () => {
+      const seeded = SEEDED_EXERCISES[0];
+      if (!seeded) {
+        throw new Error('fixture setup failed: seed catalog is empty');
+      }
+      const draft: readonly DraftScheduledWorkout[] = [
+        {
+          dayNumber: 1,
+          label: 'Push Hypertrophy',
+          slots: [
+            {
+              id: 'day-1-slot-1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: null,
+              week1SetCount: 6,
+              deloadSetCount: 3,
+            },
+            {
+              id: 'day-1-slot-2',
+              orderIndex: 2,
+              muscleGroup: 'Traps',
+              exerciseId: seeded.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Pull Hypertrophy',
+          slots: [
+            {
+              id: 'day-2-slot-1',
+              orderIndex: 1,
+              muscleGroup: 'Back',
+              exerciseId: null,
+              week1SetCount: 6,
+              deloadSetCount: 3,
+            },
+          ],
+        },
+      ];
+
+      expect(findUnfilledSlots(draft)).toEqual([
+        { dayNumber: 1, slotId: 'day-1-slot-1' },
+        { dayNumber: 2, slotId: 'day-2-slot-1' },
+      ]);
+    });
+
+    it('returns no refs for an empty draft or a fully auto-filled one', () => {
+      expect(findUnfilledSlots([])).toEqual([]);
+
+      const slots = advanceMesocycleBuilderStep(
+        advanceMesocycleBuilderStep(
+          updateMesocycleBuilderStructure(
+            startMesocycleBuilder({
+              startMethod: 'CustomPriorities',
+              exercises: SEEDED_EXERCISES,
+            }),
+            { name: 'Winter Block' }
+          )
+        )
+      );
+      expect(slots.canSave).toBe(true);
+      expect(findUnfilledSlots(slots.draftWorkouts)).toEqual([]);
+    });
+  });
+
   describe('Save', () => {
     const NOW = '2026-03-01T00:00:00.000Z';
 
@@ -469,6 +567,7 @@ describe('mesocycle builder engine', () => {
             startMesocycleBuilder({
               startMethod: 'PrebuiltTemplate',
               templateId: 'UpperLower',
+              exercises: SEEDED_EXERCISES,
             }),
             {
               name: '  Winter Block  ',
@@ -565,6 +664,7 @@ describe('mesocycle builder engine', () => {
             startMesocycleBuilder({
               startMethod: 'ClonePreviousMesocycle',
               sourceMesocycle: source.mesocycle,
+              exercises: SEEDED_EXERCISES,
             }),
             { name: 'Spring Block' }
           )
@@ -605,7 +705,10 @@ describe('mesocycle builder engine', () => {
 
     it('refuses to Save outside the Slots step or with unfilled slots', () => {
       const setup = updateMesocycleBuilderStructure(
-        startMesocycleBuilder({ startMethod: 'CustomPriorities' }),
+        startMesocycleBuilder({
+          startMethod: 'CustomPriorities',
+          exercises: SEEDED_EXERCISES,
+        }),
         { name: 'Winter Block' }
       );
       expect(() => saveMesocycle(setup, { now: NOW })).toThrow(/Slots step/);
