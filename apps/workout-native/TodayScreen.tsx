@@ -373,6 +373,17 @@ export function TodayScreen({
   const { mesocycle, microcycle, workout, totalSets, estimatedMinutes, slots } =
     todayContext;
 
+  const workoutIsActive = workout.status === 'InProgress';
+
+  // Exercise Slots with every Set Row completed but Post-Exercise
+  // Biofeedback still unsaved. Saving that Biofeedback is the
+  // autoregulation engine's trigger — it is what computes next week's
+  // Prescription — so finishing is blocked while any are pending (the
+  // Week-2 unseeded gap found on-device came from ending without saving).
+  const pendingBioSlots = workoutIsActive
+    ? slots.filter((slot) => slot.needsPostExerciseBiofeedback)
+    : [];
+
   const openSorenessSheet = (slotId: string): void => {
     const slotContext = slots.find((s) => s.slot.id === slotId);
     if (!slotContext) {
@@ -402,6 +413,13 @@ export function TodayScreen({
   };
 
   const handleFinishWorkout = async (): Promise<void> => {
+    if (pendingBioSlots.length > 0) {
+      // Route to the first pending sheet rather than completing without
+      // the engine's input; the banner above explains why End did not
+      // finish the Workout.
+      openPostBioSheet(pendingBioSlots[0].slot);
+      return;
+    }
     const updated = await mesocycleRepository.completeWorkout(
       mesocycle.id,
       workout.id
@@ -582,8 +600,6 @@ export function TodayScreen({
     </View>
   );
 
-  const workoutIsActive = workout.status === 'InProgress';
-
   const renderActiveSlotBox = (
     item: TodayExerciseSlotContext
   ): React.ReactElement => {
@@ -696,6 +712,18 @@ export function TodayScreen({
           </Pressable>
         )}
       </View>
+
+      {workoutIsActive && pendingBioSlots.length > 0 && (
+        <View style={styles.finishGuardWrap}>
+          <Text style={styles.finishGuardText}>
+            Finish is blocked until Post-Exercise Biofeedback is saved for:{' '}
+            {pendingBioSlots
+              .map((slot) => slot.exercise?.name ?? 'an assigned Exercise')
+              .join(', ')}
+            .
+          </Text>
+        </View>
+      )}
 
       <ScrollView
         style={styles.body}
@@ -916,6 +944,19 @@ const styles = StyleSheet.create({
     color: PALETTE.muted,
     fontSize: 13,
     fontWeight: '700',
+  },
+  finishGuardWrap: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    backgroundColor: '#211814',
+    borderColor: '#45352e',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  finishGuardText: {
+    color: PALETTE.orange,
+    fontSize: 12,
   },
   body: {
     flex: 1,
