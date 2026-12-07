@@ -101,6 +101,7 @@ function WorkoutAppShell() {
       <TodayScreen
         mesocycleRepository={repositories.mesocycleRepository}
         exerciseRepository={repositories.exerciseRepository}
+        onOpenMesocycles={() => setActiveTab('Mesocycles')}
       />
     );
   } else if (activeTab === 'Exercises') {

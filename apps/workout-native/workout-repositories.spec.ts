@@ -133,4 +133,11 @@ describe('workout repository wiring (MesocycleRepository through the expo-sqlite
     expect(all).toHaveLength(beforeSave.length + 1);
     expect(all).toContainEqual(mesocycle);
   });
+
+  it('boots a fresh install with zero Mesocycles — the example seed is retired and Today stays empty until the user builds one', async () => {
+    const repositories = await openWorkoutRepositories();
+
+    expect(await repositories.mesocycleRepository.findAll()).toEqual([]);
+    expect(await repositories.mesocycleRepository.findActive()).toBeNull();
+  });
 });
