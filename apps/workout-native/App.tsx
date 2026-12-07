@@ -6,6 +6,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { ExercisesScreen } from './ExercisesScreen';
+import { MesocyclesScreen } from './MesocyclesScreen';
 import { TodayScreen } from './TodayScreen';
 import {
   openWorkoutRepositories,
@@ -26,13 +27,9 @@ const WORKOUT_TABS: readonly {
 ] as const;
 
 const PLACEHOLDER_COPY: Record<
-  Exclude<WorkoutTabName, 'Exercises' | 'Today'>,
+  Exclude<WorkoutTabName, 'Exercises' | 'Mesocycles' | 'Today'>,
   { readonly title: string; readonly body: string }
 > = {
-  Mesocycles: {
-    title: 'Mesocycles',
-    body: 'The Mesocycle builder and schedule matrix arrive in a later update.',
-  },
   Progress: {
     title: 'Progress',
     body: 'Volume landmark analytics and progression trends arrive in a later update.',
@@ -41,7 +38,9 @@ const PLACEHOLDER_COPY: Record<
 
 function TabPlaceholder({ tab }: { tab: WorkoutTabName }): React.ReactElement {
   const copy =
-    PLACEHOLDER_COPY[tab as Exclude<WorkoutTabName, 'Exercises' | 'Today'>];
+    PLACEHOLDER_COPY[
+      tab as Exclude<WorkoutTabName, 'Exercises' | 'Mesocycles' | 'Today'>
+    ];
   return (
     <View style={styles.placeholder}>
       <Text style={styles.placeholderTitle}>{copy.title}</Text>
@@ -107,6 +106,14 @@ function WorkoutAppShell() {
   } else if (activeTab === 'Exercises') {
     content = (
       <ExercisesScreen
+        exerciseRepository={repositories.exerciseRepository}
+        equipmentProfileRepository={repositories.equipmentProfileRepository}
+      />
+    );
+  } else if (activeTab === 'Mesocycles') {
+    content = (
+      <MesocyclesScreen
+        mesocycleRepository={repositories.mesocycleRepository}
         exerciseRepository={repositories.exerciseRepository}
         equipmentProfileRepository={repositories.equipmentProfileRepository}
       />
