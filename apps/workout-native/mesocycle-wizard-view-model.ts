@@ -16,6 +16,7 @@ import {
   RecoveryBudgetValidationResult,
 } from '@monorepo/workout-domain';
 import {
+  findUnfilledSlots,
   MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MAX,
   MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MIN,
   MESOCYCLE_BUILDER_WORKOUTS_PER_WEEK_MAX,
@@ -26,8 +27,8 @@ import {
 
 /**
  * Pure view-model mappers for the Mesocycles tab: the overview subview and
- * the New Mesocycle wizard shell (Setup, Recovery Budget, and the routed
- * Slots stub). Every function here turns engine or repository output into
+ * the New Mesocycle wizard (Setup, Recovery Budget, and Slots). Every
+ * function here turns engine or repository output into
  * render-ready data — no React Native, no state: the
  * mesocycle-builder-engine owns all wizard state and this module only
  * shapes what the screen draws.
@@ -231,8 +232,8 @@ export interface WizardStepTab {
 
 /**
  * The wizard is forward-only in the engine: tabs are indicators, not
- * navigation. Step 3 (Slots) is a marked stub in this slice — the tabs
- * still route it so the next ticket only replaces the pane content.
+ * navigation. The Slots step is fully live — day-by-day Exercise Slot
+ * editing — so the active tab only mirrors the engine's current step.
  */
 export function getWizardStepTabs(
   step: MesocycleBuilderStepId
@@ -480,14 +481,7 @@ export function getSlotStepReplaceScopeOptions(
 export function getSlotsStepSaveHint(
   draftWorkouts: readonly DraftScheduledWorkout[]
 ): string | null {
-  let unfilledSlotCount = 0;
-  for (const day of draftWorkouts) {
-    for (const slot of day.slots) {
-      if (slot.exerciseId === null) {
-        unfilledSlotCount += 1;
-      }
-    }
-  }
+  const unfilledSlotCount = findUnfilledSlots(draftWorkouts).length;
 
   if (unfilledSlotCount === 0) {
     return null;

@@ -32,6 +32,7 @@ import {
   MesocycleRepository,
 } from '@monorepo/workout-data-access/core';
 import { getTodayEmptyState, type TodayEmptyState } from './today-empty-state';
+import { emptyStateStyles, errorToMessage } from './shared-ui';
 
 export interface TodayScreenProps {
   readonly mesocycleRepository: MesocycleRepository;
@@ -342,9 +343,7 @@ export function TodayScreen({
       setTotalMesocycles(allMesocycles.length);
       setLoadError(null);
     } catch (err: unknown) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Failed to load today’s workout.'
-      );
+      setLoadError(errorToMessage(err, 'Failed to load today’s workout.'));
     } finally {
       setIsLoading(false);
     }
@@ -399,9 +398,9 @@ export function TodayScreen({
     const copy = TODAY_EMPTY_STATE_COPY[emptyState.kind];
     return (
       <View style={styles.centerState}>
-        <View style={styles.emptyStateCard}>
-          <Text style={styles.emptyStateTitle}>{copy.title}</Text>
-          <Text style={styles.emptyStateBody}>{copy.body}</Text>
+        <View style={emptyStateStyles.emptyStateCard}>
+          <Text style={emptyStateStyles.emptyStateTitle}>{copy.title}</Text>
+          <Text style={emptyStateStyles.emptyStateBody}>{copy.body}</Text>
           <Pressable
             style={styles.emptyStateAction}
             onPress={onOpenMesocycles}
@@ -958,29 +957,6 @@ const styles = StyleSheet.create({
     color: PALETTE.muted,
     fontSize: 14,
     textAlign: 'center',
-  },
-  emptyStateCard: {
-    alignSelf: 'stretch',
-    borderStyle: 'dashed',
-    borderWidth: 1,
-    borderColor: '#4a5449',
-    backgroundColor: PALETTE.panel,
-    borderRadius: 14,
-    padding: 24,
-    alignItems: 'center',
-    gap: 8,
-  },
-  emptyStateTitle: {
-    color: PALETTE.text,
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  emptyStateBody: {
-    color: PALETTE.muted,
-    fontSize: 12,
-    textAlign: 'center',
-    lineHeight: 18,
   },
   emptyStateAction: {
     marginTop: 6,
