@@ -58,7 +58,7 @@ export function getMesocycleOverview(
   const cards = mesocycles.map((mesocycle) => ({
     id: mesocycle.id,
     name: mesocycle.name,
-    summary: `${mesocycle.microcycleCount} Microcycles • ${mesocycle.workoutsPerWeek} Days / Week`,
+    summary: `${mesocycle.microcycleCount} Weeks • ${mesocycle.workoutsPerWeek} Days / Week`,
     status: mesocycle.status,
   }));
 
@@ -261,7 +261,7 @@ export function getSetupStepHint(
     return `Workouts per week must be ${MESOCYCLE_BUILDER_WORKOUTS_PER_WEEK_MIN} to ${MESOCYCLE_BUILDER_WORKOUTS_PER_WEEK_MAX}.`;
   }
   if (!validation.isMicrocycleCountInRange) {
-    return `Microcycle count must be ${MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MIN} to ${MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MAX}.`;
+    return `Weeks must be ${MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MIN} to ${MESOCYCLE_BUILDER_MICROCYCLE_COUNT_MAX}.`;
   }
   return null;
 }

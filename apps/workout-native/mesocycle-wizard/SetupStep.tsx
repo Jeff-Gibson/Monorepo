@@ -102,7 +102,7 @@ export function SetupStep({
         })}
       </View>
 
-      <Text style={styles.sectionLabel}>Microcycles</Text>
+      <Text style={styles.sectionLabel}>Weeks</Text>
       <View style={styles.optionRow}>
         {MESOCYCLE_WIZARD_MICROCYCLE_COUNT_OPTIONS.map((option) => {
           const isActive = wizard.structure.microcycleCount === option;

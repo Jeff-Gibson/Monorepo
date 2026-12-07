@@ -86,7 +86,7 @@ describe('Mesocycles tab overview', () => {
     expect(overview.cards[0]).toEqual({
       id: winter.id,
       name: 'Winter Block',
-      summary: '5 Microcycles • 4 Days / Week',
+      summary: '5 Weeks • 4 Days / Week',
       status: 'Completed',
     });
     expect(overview.cards[1].status).toBe('Active');

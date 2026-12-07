@@ -371,7 +371,7 @@ export function saveMesocycle(
   if (!state.structureValidation.isValid) {
     throw new Error(
       'Cannot Save: structure inputs are invalid (name must be non-empty, ' +
-        'workouts per week must be 2-6, microcycle count must be 4-8)'
+        'workouts per week must be 2-6, weeks must be 4-8)'
     );
   }
 

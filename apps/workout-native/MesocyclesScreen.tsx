@@ -315,7 +315,7 @@ export function MesocyclesScreen({
               No Mesocycles yet
             </Text>
             <Text style={emptyStateStyles.emptyStateBody}>
-              Start your first Mesocycle — plan Microcycles, set Muscle
+              Start your first Mesocycle — plan your weeks, set Muscle
               Priorities within the Recovery Budget, and fill Exercise Slots.
             </Text>
           </View>
