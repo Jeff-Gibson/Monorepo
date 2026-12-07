@@ -13,8 +13,8 @@ import {
 // module only runs on a device, so vitest replaces expo-sqlite entirely
 // and nothing here needs React Native. This fake is stateful, though —
 // backed by node:sqlite, the same engine the web dev harness uses — so
-// openWorkoutRepositories runs its real boot (schema exec, idempotent
-// catalog seed) and the real SqliteMesocycleRepository executes real SQL
+// openWorkoutRepositories runs its real boot (schema exec and the
+// idempotent boot seeds) and the real SqliteMesocycleRepository executes real SQL
 // through the real adapter. Only the native module itself is a stand-in,
 // and node:sqlite never leaves this spec: vitest runs it in Node, never
 // in a Metro bundle.
@@ -87,11 +87,12 @@ describe('workout repository wiring (MesocycleRepository through the expo-sqlite
     const repositories = await openWorkoutRepositories();
 
     // One database serves the whole seam: boot seeded the Exercise
-    // catalog there, and the fresh MesocycleRepository sees no data yet.
+    // catalog there. The wiring contract is seed-agnostic — whatever
+    // Mesocycles boot leaves behind, the repository must serve them and
+    // one save must add exactly one more.
     expect(fake.openedNames).toEqual([WORKOUT_DATABASE_NAME]);
     expect((await repositories.exerciseRepository.listAll()).length).toBe(90);
-    expect(await repositories.mesocycleRepository.findAll()).toEqual([]);
-    expect(await repositories.mesocycleRepository.findActive()).toBeNull();
+    const beforeSave = await repositories.mesocycleRepository.findAll();
 
     const priorities = getDefaultMusclePriorities('Maintain', {
       Chest: 'Emphasize',
@@ -110,7 +111,7 @@ describe('workout repository wiring (MesocycleRepository through the expo-sqlite
       templateId: 'UpperLower',
       musclePriorities: priorities,
       exercises: SEEDED_EXERCISES,
-      now: '2026-12-03T14:00:00.000Z',
+      now: new Date().toISOString(),
     });
 
     const saved = await repositories.mesocycleRepository.save(mesocycle);
@@ -123,11 +124,13 @@ describe('workout repository wiring (MesocycleRepository through the expo-sqlite
     // SetRows all survive the same driver port the catalog uses.
     expect(loaded).toEqual(mesocycle);
 
+    // The saved plan is the most recently created Active Mesocycle, so
+    // findActive resolves to it regardless of what boot seeded.
     expect(await repositories.mesocycleRepository.findActive()).toEqual(
       mesocycle
     );
-    expect(await repositories.mesocycleRepository.findAll()).toEqual([
-      mesocycle,
-    ]);
+    const all = await repositories.mesocycleRepository.findAll();
+    expect(all).toHaveLength(beforeSave.length + 1);
+    expect(all).toContainEqual(mesocycle);
   });
 });
