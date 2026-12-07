@@ -34,6 +34,10 @@ Run lint and typecheck before declaring any task done.
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
+### Bundle gate before any publish
+
+Any path that ships a JS bundle — Expo builds now, OTA publishes via the CD ticket — requires the bundle gate green first: `pnpm nx run workout-native:build` runs `expo export --platform android`, the same Metro bundling EAS performs at its "Bundle JavaScript" step. It rides `nx affected -t build` in CI, so a red bundle is a red PR. Android-only until an iOS build exists; `expo export:embed` is internal and remains an optional local deep-check.
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
@@ -44,5 +48,5 @@ Docs: https://docs.expo.dev/eas/index.md
 
 - Package manager is **pnpm**. Prefer `pnpm exec expo <command>` over the `npx` forms above, or use the Nx targets.
 - Expo/React Native dependencies are declared in **this package's** `package.json`, not the root one — root-level hoisting broke Expo's native peer resolution (settled during the JEF-14 foundation). Workspace deps (`@monorepo/*`) resolve via pnpm. Install from the repo root with `pnpm install`.
-- Commands: serve (dev, Expo Go): `pnpm nx run workout-native:serve` · typecheck: `pnpm nx run workout-native:typecheck` · test: `pnpm nx run workout-native:test`.
+- Commands: serve (dev, Expo Go): `pnpm nx run workout-native:serve` · typecheck: `pnpm nx run workout-native:typecheck` · test: `pnpm nx run workout-native:test` · build (bundle gate): `pnpm nx run workout-native:build`.
 - The Expo Router guidance above applies once routing lands (screens arrive in later tickets); the current shell is single-file.

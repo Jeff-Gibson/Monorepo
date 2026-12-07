@@ -17,12 +17,6 @@
         "command": "tsc --noEmit -p apps/workout-mobile/tsconfig.json"
       }
     },
-    "build": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "tsc --noEmit -p apps/workout-mobile/tsconfig.json"
-      }
-    },
     "serve": {
       "executor": "nx:run-commands",
       "continuous": true,

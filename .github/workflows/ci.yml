@@ -43,4 +43,6 @@ jobs:
 
       - run: pnpm nx format:check
 
-      - run: pnpm nx affected -t lint test build e2e
+      # Projects without a listed target are skipped; `build` only exists on workout-native,
+      # where it bundles the app's JS with expo export — the gate that blocks a red bundle.
+      - run: pnpm nx affected -t lint test typecheck build e2e

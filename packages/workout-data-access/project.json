@@ -16,12 +16,6 @@
       "options": {
         "command": "tsc --noEmit -p packages/workout-data-access/tsconfig.json"
       }
-    },
-    "build": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "tsc --noEmit -p packages/workout-data-access/tsconfig.json"
-      }
     }
   }
 }
