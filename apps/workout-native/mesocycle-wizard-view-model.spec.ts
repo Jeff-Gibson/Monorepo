@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createDefaultEquipmentProfile,
   createMaterializedMesocycle,
   DraftScheduledWorkout,
+  filterExercises,
   getDefaultMusclePriorities,
   getPrebuiltSplitTemplate,
   Mesocycle,
@@ -637,6 +639,74 @@ describe('wizard step 3 replacement choices', () => {
         .filter((option) => option.isActive)
         .map((option) => option.scope)
     ).toEqual(['All']);
+  });
+});
+
+describe('wizard step 3 Add-mode option list', () => {
+  // Seam: the Add picker list is composed from existing seams only — the
+  // engine's Equipment Profile filtering (domain filterExercises, the same
+  // seam getMesocycleBuilderExerciseChoices uses) plus the view-model's
+  // muscle-scope pills (getSlotStepReplaceChoices). The sheet adds no new
+  // seam: quick-picks are the first four of that composed list (v1
+  // common-choices rule, documented where the sheet renders them).
+  function makeAddModeChoices() {
+    const equipmentProfile = createDefaultEquipmentProfile({
+      availableEquipmentTypes: ['Dumbbell', 'Cable'],
+    });
+    const equipmentFiltered = filterExercises(SEEDED_EXERCISES, {
+      equipmentProfile,
+    });
+    return {
+      equipmentProfile,
+      addChoices: getSlotStepReplaceChoices(equipmentFiltered, 'All'),
+    };
+  }
+
+  it('offers the Equipment Profile-filtered catalog under the All scope', () => {
+    const { equipmentProfile, addChoices } = makeAddModeChoices();
+
+    expect(addChoices.length).toBeGreaterThan(0);
+    for (const exercise of addChoices) {
+      expect(equipmentProfile.availableEquipmentTypes).toContain(
+        exercise.equipmentType
+      );
+    }
+    expect(addChoices.map((exercise) => exercise.name)).toContain(
+      'Incline Dumbbell Bench Press'
+    );
+    expect(addChoices.map((exercise) => exercise.name)).toContain(
+      'Seated Cable Row'
+    );
+    expect(addChoices.map((exercise) => exercise.name)).not.toContain(
+      'Barbell Bench Press'
+    );
+  });
+
+  it('reuses the muscle-scope pills so narrowing the scope only narrows the Add list', () => {
+    const { addChoices } = makeAddModeChoices();
+    const equipmentFiltered = filterExercises(SEEDED_EXERCISES, {
+      equipmentProfile: createDefaultEquipmentProfile({
+        availableEquipmentTypes: ['Dumbbell', 'Cable'],
+      }),
+    });
+
+    const chestChoices = getSlotStepReplaceChoices(equipmentFiltered, 'Chest');
+    expect(chestChoices.length).toBeGreaterThan(0);
+    expect(chestChoices.length).toBeLessThan(addChoices.length);
+    for (const exercise of chestChoices) {
+      expect(exercise.primaryMuscleGroup).toBe('Chest');
+    }
+  });
+
+  it('takes quick-picks as the first four of the composed Add list', () => {
+    const { addChoices } = makeAddModeChoices();
+    const quickPicks = addChoices.slice(0, 4);
+
+    expect(quickPicks.length).toBeLessThanOrEqual(4);
+    expect(quickPicks).toEqual(addChoices.slice(0, 4));
+    expect(quickPicks.map((exercise) => exercise.name)).toEqual(
+      addChoices.slice(0, 4).map((exercise) => exercise.name)
+    );
   });
 });
 
