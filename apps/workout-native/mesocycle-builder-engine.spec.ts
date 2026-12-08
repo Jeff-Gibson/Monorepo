@@ -13,6 +13,7 @@ import {
   advanceMesocycleBuilderStep,
   findUnfilledSlots,
   getMesocycleBuilderExerciseChoices,
+  addMesocycleBuilderExerciseSlot,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   saveMesocycle,
@@ -459,6 +460,42 @@ describe('mesocycle builder engine', () => {
       expect(slotAfter.orderIndex).toBe(target.orderIndex);
       expect(slotAfter.week1SetCount).toBe(target.week1SetCount);
       expect(replaced.canSave).toBe(true);
+    });
+
+    it('adds the chosen Exercise at the end of the day and leaves Save gating unchanged', () => {
+      const slots = makeSlotsState();
+      const dayOne = slots.draftWorkouts[0];
+      const addition = SEEDED_EXERCISES.find(
+        (ex) => ex.name === 'Kneeling Cable Crunch'
+      );
+      if (!addition) {
+        throw new Error('fixture setup failed: addition exercise missing');
+      }
+
+      const added = addMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: dayOne.dayNumber,
+        exerciseId: addition.id,
+      });
+
+      const dayOneAfter = added.draftWorkouts[0];
+      expect(dayOneAfter.slots.length).toBe(dayOne.slots.length + 1);
+      const tail = dayOneAfter.slots[dayOneAfter.slots.length - 1];
+      if (!tail) {
+        throw new Error('fixture setup failed: added slot missing');
+      }
+      expect(tail.exerciseId).toBe(addition.id);
+      expect(tail.muscleGroup).toBe(addition.primaryMuscleGroup);
+      expect(tail.orderIndex).toBe(dayOne.slots.length + 1);
+      expect(added.canSave).toBe(true);
+
+      // Other days keep their object identity; removing the added slot restores the count
+      expect(added.draftWorkouts[1]).toBe(slots.draftWorkouts[1]);
+      const removed = removeMesocycleBuilderExerciseSlot(added, {
+        dayNumber: dayOne.dayNumber,
+        slotId: tail.id,
+      });
+      expect(removed.draftWorkouts[0].slots.length).toBe(dayOne.slots.length);
+      expect(removed.canSave).toBe(true);
     });
 
     it('offers replacement choices filtered by the active Equipment Profile', () => {

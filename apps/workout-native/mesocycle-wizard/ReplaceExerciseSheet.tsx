@@ -54,6 +54,11 @@ export function ReplaceExerciseSheet({
 }: ReplaceExerciseSheetProps): React.ReactElement {
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
   const scopedChoices = getSlotStepReplaceChoices(exerciseChoices, scope);
+  // Add mode reuses this sheet in Choose Exercise mode: the screen passes a
+  // placeholder slotId ('') since there is no slot yet. The title already
+  // reads Choose Exercise when no Exercise is set; the subtitle names the day.
+  const isAddMode = target.slotId === '';
+  const quickPicks = scopedChoices.slice(0, 4);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -65,10 +70,13 @@ export function ReplaceExerciseSheet({
               : 'Replace Exercise'}
           </Text>
           <Text style={styles.replaceSheetSubtitle}>
-            Day {target.dayNumber} • {target.muscleGroup}
-            {target.exerciseName === null
-              ? ' — Empty Slot'
-              : ` — ${target.exerciseName}`}
+            {isAddMode
+              ? `Day ${target.dayNumber} • Add Exercise`
+              : `Day ${target.dayNumber} • ${target.muscleGroup}`}
+            {!isAddMode &&
+              (target.exerciseName === null
+                ? ' — Empty Slot'
+                : ` — ${target.exerciseName}`)}
           </Text>
 
           <ScrollView
@@ -101,6 +109,20 @@ export function ReplaceExerciseSheet({
             style={styles.replaceList}
             contentContainerStyle={styles.replaceListBody}
           >
+            {quickPicks.length > 0 && (
+              <View style={styles.quickPickRow}>
+                {quickPicks.map((exercise) => (
+                  <Pressable
+                    key={`quick-${exercise.id}`}
+                    style={styles.quickPickChip}
+                    onPress={() => onChooseExercise(exercise.id)}
+                    accessibilityLabel={`Quick pick ${exercise.name}`}
+                  >
+                    <Text style={styles.quickPickText}>+ {exercise.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             {scopedChoices.length === 0 ? (
               <Text style={styles.replaceEmptyText}>
                 {scope === 'All'
@@ -113,6 +135,7 @@ export function ReplaceExerciseSheet({
                   key={exercise.id}
                   style={styles.replaceOptionRow}
                   onPress={() => onChooseExercise(exercise.id)}
+                  accessibilityLabel={`Choose ${exercise.name}`}
                 >
                   <Text style={styles.replaceOptionName}>{exercise.name}</Text>
                   <Text style={styles.replaceOptionDetail}>
@@ -156,6 +179,27 @@ const styles = StyleSheet.create({
   replaceScopeRow: {
     gap: 6,
     paddingVertical: 2,
+  },
+  quickPickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  quickPickChip: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  quickPickText: {
+    color: PALETTE.text,
+    fontSize: 12,
+    fontWeight: '700',
   },
   replaceList: {
     flexGrow: 0,

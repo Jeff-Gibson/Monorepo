@@ -19,6 +19,7 @@ import {
   RecoveryBudgetValidationResult,
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
+  appendExerciseSlotToDraftWorkout,
   validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 
@@ -340,6 +341,26 @@ export function removeMesocycleBuilderExerciseSlot(
 
 export interface ReplaceMesocycleBuilderSlotExerciseInput extends MesocycleBuilderSlotRef {
   readonly exerciseId: string;
+}
+
+export interface AddMesocycleBuilderExerciseSlotInput {
+  readonly dayNumber: number;
+  readonly exerciseId: string;
+}
+
+export function addMesocycleBuilderExerciseSlot(
+  state: MesocycleBuilderState,
+  input: AddMesocycleBuilderExerciseSlotInput
+): MesocycleBuilderState {
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts: appendExerciseSlotToDraftWorkout(state.draftWorkouts, {
+      dayNumber: input.dayNumber,
+      exerciseId: input.exerciseId,
+      exercises: state.exercises,
+      musclePriorities: state.musclePriorities,
+    }),
+  });
 }
 
 export function replaceMesocycleBuilderSlotExercise(
