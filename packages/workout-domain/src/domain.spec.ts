@@ -17,6 +17,7 @@ import {
   autoFillExerciseSlots,
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
+  appendExerciseSlotToDraftWorkout,
   createMaterializedMesocycle,
   calculateWeeklyDirectSets,
   getMesocycleMatrixSummary,
@@ -52,6 +53,7 @@ import {
   calculateExerciseProgressionAnalytics,
   getExerciseHistoricalPerformance,
   calculateBiofeedbackTrends,
+  extractClonedDraftScheduleFromMesocycle,
   rolloverMesocycle,
   cloneMesocycleWithRollover,
 } from './index';
@@ -3075,5 +3077,226 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(week1DirectSets['Rear Delts']).toBe(4);
     expect(week1DirectSets.Biceps).toBe(6);
     expect(week1DirectSets.Chest).toBe(10);
+  });
+
+  it('appends a chosen Exercise as a new slot at the end of the day with the inferred Muscle Group and standard set defaults, round-trips remove-then-re-add, and leaves a zero-slot Workout valid', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      'Side Delts': 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    const filledDraft = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+    });
+
+    const cableCrunch = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Kneeling Cable Crunch'
+    )!;
+    const expectedWeek1 = getWeek1TargetDirectSets(
+      cableCrunch.primaryMuscleGroup,
+      priorities[cableCrunch.primaryMuscleGroup] ?? 'Maintain'
+    );
+    const expectedDeload = Math.max(1, Math.floor(expectedWeek1 / 2));
+
+    // Append lands at the end with the next orderIndex, leaving existing order untouched
+    const dayOneBefore = filledDraft.find((d) => d.dayNumber === 1)!;
+    const appended = appendExerciseSlotToDraftWorkout(filledDraft, {
+      dayNumber: 1,
+      exerciseId: cableCrunch.id,
+      exercises: SEEDED_EXERCISES,
+      musclePriorities: priorities,
+    });
+    expect(appended).not.toBe(filledDraft);
+    const dayOneAfter = appended.find((d) => d.dayNumber === 1)!;
+    expect(dayOneAfter.slots.length).toBe(dayOneBefore.slots.length + 1);
+    const addedSlot = dayOneAfter.slots[dayOneAfter.slots.length - 1]!;
+    expect(addedSlot.orderIndex).toBe(dayOneBefore.slots.length + 1);
+    expect(addedSlot.exerciseId).toBe(cableCrunch.id);
+    expect(addedSlot.muscleGroup).toBe(cableCrunch.primaryMuscleGroup);
+    expect(addedSlot.week1SetCount).toBe(expectedWeek1);
+    expect(addedSlot.deloadSetCount).toBe(expectedDeload);
+    // Untouched days keep their object identity
+    expect(appended.find((d) => d.dayNumber === 2)).toBe(
+      filledDraft.find((d) => d.dayNumber === 2)
+    );
+
+    // Remove-then-re-add round-trips back to an equivalent tail slot
+    const afterRemove = removeExerciseSlotFromDraftWorkout(appended, {
+      dayNumber: 1,
+      slotId: addedSlot.id,
+    });
+    expect(afterRemove.find((d) => d.dayNumber === 1)!.slots.length).toBe(
+      dayOneBefore.slots.length
+    );
+    const reAdded = appendExerciseSlotToDraftWorkout(afterRemove, {
+      dayNumber: 1,
+      exerciseId: cableCrunch.id,
+      exercises: SEEDED_EXERCISES,
+      musclePriorities: priorities,
+    });
+    const reAddedTail = reAdded.find((d) => d.dayNumber === 1)!.slots;
+    const reAddedSlot = reAddedTail[reAddedTail.length - 1]!;
+    expect(reAddedSlot.exerciseId).toBe(cableCrunch.id);
+    expect(reAddedSlot.muscleGroup).toBe(cableCrunch.primaryMuscleGroup);
+    expect(reAddedSlot.week1SetCount).toBe(expectedWeek1);
+    expect(reAddedSlot.deloadSetCount).toBe(expectedDeload);
+
+    // Emptying every slot on a day stays valid and saves fine
+    let emptied = appended;
+    for (const slot of [...dayOneAfter.slots]) {
+      emptied = removeExerciseSlotFromDraftWorkout(emptied, {
+        dayNumber: 1,
+        slotId: slot.id,
+      });
+    }
+    expect(emptied.find((d) => d.dayNumber === 1)!.slots).toEqual([]);
+    const mesocycle = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #5',
+      workoutsPerWeek: 4,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: emptied,
+      now: '2026-10-20T08:00:00.000Z',
+    });
+    expect(
+      mesocycle.microcycles[0]!.workouts.find((w) => w.dayNumber === 1)!
+        .exerciseSlots
+    ).toEqual([]);
+
+    // Added slots persist through Save with week-1 and deload set counts
+    const saved = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #6',
+      workoutsPerWeek: 4,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: appended,
+      now: '2026-10-20T08:00:00.000Z',
+    });
+    const week1Day1 = saved.microcycles[0]!.workouts.find(
+      (w) => w.dayNumber === 1
+    )!;
+    const savedTail =
+      week1Day1.exerciseSlots[week1Day1.exerciseSlots.length - 1]!;
+    expect(savedTail.exerciseId).toBe(cableCrunch.id);
+    expect(savedTail.muscleGroup).toBe(cableCrunch.primaryMuscleGroup);
+    expect(savedTail.setRows.length).toBe(expectedWeek1);
+    const deloadDay1 = saved.microcycles[
+      saved.microcycles.length - 1
+    ]!.workouts.find((w) => w.dayNumber === 1)!;
+    const deloadTail =
+      deloadDay1.exerciseSlots[deloadDay1.exerciseSlots.length - 1]!;
+    expect(deloadTail.setRows.length).toBe(
+      Math.max(1, Math.floor(expectedWeek1 / 2))
+    );
+  });
+
+  it('carries added slots through Save into Today and through Clone Previous into the next block', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      'Side Delts': 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    const filledDraft = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+    });
+
+    // Chest is Emphasized (MEV = 10) so the added slot carries nonzero
+    // week-1 and deload set counts through Save — unlike an Abs slot at
+    // Maintain (MV = 0), which the generator's standard rule sets to 0.
+    const addition = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Incline Dumbbell Bench Press'
+    )!;
+    const dayOneBefore = filledDraft.find((d) => d.dayNumber === 1)!;
+    const appended = appendExerciseSlotToDraftWorkout(filledDraft, {
+      dayNumber: 1,
+      exerciseId: addition.id,
+      exercises: SEEDED_EXERCISES,
+      musclePriorities: priorities,
+    });
+
+    // Save: the added slot lands at the end of day 1 with week-1 set rows —
+    // the same materialized aggregate Today renders, so what was planned is
+    // what is trained.
+    const saved = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #6',
+      workoutsPerWeek: 4,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: appended,
+      now: '2026-10-20T08:00:00.000Z',
+    });
+    const savedDay1 = saved.microcycles[0]!.workouts.find(
+      (w) => w.dayNumber === 1
+    )!;
+    expect(savedDay1.exerciseSlots.length).toBe(dayOneBefore.slots.length + 1);
+    const savedTail =
+      savedDay1.exerciseSlots[savedDay1.exerciseSlots.length - 1]!;
+    expect(savedTail.exerciseId).toBe(addition.id);
+    expect(savedTail.muscleGroup).toBe(addition.primaryMuscleGroup);
+    expect(savedTail.orderIndex).toBe(dayOneBefore.slots.length + 1);
+    expect(savedTail.setRows.length).toBe(10); // Chest MEV at Emphasize
+    const savedDeloadDay1 = saved.microcycles[
+      saved.microcycles.length - 1
+    ]!.workouts.find((w) => w.dayNumber === 1)!;
+    const savedDeloadTail =
+      savedDeloadDay1.exerciseSlots[savedDeloadDay1.exerciseSlots.length - 1]!;
+    expect(savedDeloadTail.exerciseId).toBe(addition.id);
+    expect(savedDeloadTail.setRows.length).toBe(5);
+
+    // Clone Previous: the extracted draft schedule keeps the added slot at
+    // the end of day 1, so the custom layout survives into the next block.
+    const clonedDraft = extractClonedDraftScheduleFromMesocycle(
+      saved,
+      priorities
+    );
+    const clonedDay1 = clonedDraft.find((d) => d.dayNumber === 1)!;
+    expect(clonedDay1.slots.length).toBe(dayOneBefore.slots.length + 1);
+    const clonedTail = clonedDay1.slots[clonedDay1.slots.length - 1]!;
+    expect(clonedTail.exerciseId).toBe(addition.id);
+    expect(clonedTail.muscleGroup).toBe(addition.primaryMuscleGroup);
+    expect(clonedTail.orderIndex).toBe(dayOneBefore.slots.length + 1);
+
+    // Full rollover path: the next block's week-1 day 1 still trains the
+    // added Exercise at the end of the day.
+    const next = cloneMesocycleWithRollover(saved, {
+      name: 'Upper / Lower Block #7',
+      now: '2026-11-20T08:00:00.000Z',
+    });
+    const nextDay1 = next.microcycles[0]!.workouts.find(
+      (w) => w.dayNumber === 1
+    )!;
+    expect(nextDay1.exerciseSlots.map((slot) => slot.exerciseId)).toContain(
+      addition.id
+    );
+    const nextTail = nextDay1.exerciseSlots[nextDay1.exerciseSlots.length - 1]!;
+    expect(nextTail.exerciseId).toBe(addition.id);
+    expect(nextTail.setRows.length).toBeGreaterThan(0);
   });
 });

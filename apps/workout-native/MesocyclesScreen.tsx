@@ -28,6 +28,7 @@ import {
   MesocycleBuilderSlotRef,
   MesocycleBuilderState,
   MesocycleBuilderStructure,
+  addMesocycleBuilderExerciseSlot,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   saveMesocycle,
@@ -86,6 +87,8 @@ export function MesocyclesScreen({
     null
   );
   const [replaceScope, setReplaceScope] = useState<SlotStepReplaceScope>('All');
+  const [addTargetDay, setAddTargetDay] = useState<number | null>(null);
+  const [addScope, setAddScope] = useState<SlotStepReplaceScope>('All');
   const [isSavingMesocycle, setIsSavingMesocycle] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const slotsPagerRef = useRef<ScrollViewInstance>(null);
@@ -268,6 +271,24 @@ export function MesocyclesScreen({
     setReplaceTarget(null);
   };
 
+  const openAddSheet = (dayNumber: number): void => {
+    setAddTargetDay(dayNumber);
+    setAddScope('All');
+  };
+
+  const handleChooseAddition = (exerciseId: string): void => {
+    if (wizard === null || addTargetDay === null) {
+      return;
+    }
+    setWizard(
+      addMesocycleBuilderExerciseSlot(wizard, {
+        dayNumber: addTargetDay,
+        exerciseId,
+      })
+    );
+    setAddTargetDay(null);
+  };
+
   const handleSaveMesocycle = async (): Promise<void> => {
     if (wizard === null || isSavingMesocycle) {
       return;
@@ -282,6 +303,7 @@ export function MesocyclesScreen({
       await mesocycleRepository.create(mesocycle);
       setWizard(null);
       setReplaceTarget(null);
+      setAddTargetDay(null);
       await loadMesocycles();
     } catch (err: unknown) {
       setSaveError(errorToMessage(err, 'Failed to save the Mesocycle.'));
@@ -293,6 +315,7 @@ export function MesocyclesScreen({
   const handleCloseWizard = (): void => {
     setWizard(null);
     setReplaceTarget(null);
+    setAddTargetDay(null);
     setSaveError(null);
   };
 
@@ -369,6 +392,7 @@ export function MesocyclesScreen({
         onRemoveSlot={handleRemoveSlot}
         onApplySlotExercise={applySlotExercise}
         onOpenReplaceSheet={openReplaceSheet}
+        onOpenAddSheet={openAddSheet}
       />
     );
   } else {
@@ -501,6 +525,20 @@ export function MesocyclesScreen({
           onSelectScope={setReplaceScope}
           onChooseExercise={handleChooseReplacement}
           onClose={() => setReplaceTarget(null)}
+        />
+      )}
+
+      {addTargetDay !== null && (
+        <ReplaceExerciseSheet
+          wizard={wizard}
+          target={{
+            mode: 'add',
+            dayNumber: addTargetDay,
+          }}
+          scope={addScope}
+          onSelectScope={setAddScope}
+          onChooseExercise={handleChooseAddition}
+          onClose={() => setAddTargetDay(null)}
         />
       )}
     </View>

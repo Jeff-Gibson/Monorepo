@@ -41,6 +41,32 @@ interface SlotsStepProps {
     exerciseId: string
   ) => void;
   readonly onOpenReplaceSheet: (target: ReplaceTargetSlot) => void;
+  readonly onOpenAddSheet: (dayNumber: number) => void;
+}
+
+interface AddExerciseButtonProps {
+  readonly dayNumber: number;
+  readonly onPress: () => void;
+}
+
+/**
+ * The Add control every Workout pane offers — over the empty-state card
+ * and at the end of a filled day alike. One shape, one screen-reader
+ * label.
+ */
+function AddExerciseButton({
+  dayNumber,
+  onPress,
+}: AddExerciseButtonProps): React.ReactElement {
+  return (
+    <Pressable
+      style={styles.addButton}
+      onPress={onPress}
+      accessibilityLabel={`Add Exercise to Day ${dayNumber}`}
+    >
+      <Text style={styles.replaceChipText}>+ Add Exercise</Text>
+    </Pressable>
+  );
 }
 
 /**
@@ -58,6 +84,7 @@ export function SlotsStep({
   onRemoveSlot,
   onApplySlotExercise,
   onOpenReplaceSheet,
+  onOpenAddSheet,
 }: SlotsStepProps): React.ReactElement {
   const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
@@ -73,6 +100,7 @@ export function SlotsStep({
     const openSheet = (): void => {
       onOpenReplaceSheet({
         ...slotRef,
+        mode: 'replace',
         muscleGroup: card.muscleGroup,
         exerciseName: card.exerciseName,
       });
@@ -216,13 +244,23 @@ export function SlotsStep({
                   <Text style={styles.dayEmptyText}>
                     Every Exercise Slot was removed from this Workout.
                   </Text>
+                  <AddExerciseButton
+                    dayNumber={day.dayNumber}
+                    onPress={() => onOpenAddSheet(day.dayNumber)}
+                  />
                 </View>
               ) : (
-                getSlotStepSlotCards(
-                  wizard.draftWorkouts,
-                  day.dayNumber,
-                  wizard.exercises
-                ).map((card) => renderSlotCard(day.dayNumber, card))
+                <>
+                  {getSlotStepSlotCards(
+                    wizard.draftWorkouts,
+                    day.dayNumber,
+                    wizard.exercises
+                  ).map((card) => renderSlotCard(day.dayNumber, card))}
+                  <AddExerciseButton
+                    dayNumber={day.dayNumber}
+                    onPress={() => onOpenAddSheet(day.dayNumber)}
+                  />
+                </>
               )}
             </ScrollView>
           </View>
@@ -389,5 +427,17 @@ const styles = StyleSheet.create({
     color: PALETTE.text,
     fontSize: 12,
     fontWeight: '700',
+  },
+  addButton: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+    borderStyle: 'dashed',
   },
 });
