@@ -32,12 +32,6 @@ export interface ExercisePickerSheetProps<TScope extends string = string> {
   readonly subtitle: string;
   readonly scopeOptions: readonly ExercisePickerScopeOption<TScope>[];
   readonly onSelectScope: (scope: TScope) => void;
-  /**
-   * Add-mode shortcut chips. Empty (the Replace flow) hides the section
-   * entirely so a replacement never duplicates the main list.
-   */
-  readonly quickPicks: readonly ExercisePickerOption[];
-  readonly quickPickLabel?: string;
   readonly exercises: readonly ExercisePickerOption[];
   readonly emptyText: string;
   readonly isAddMode: boolean;
@@ -62,8 +56,6 @@ export function ExercisePickerSheet<TScope extends string = string>({
   subtitle,
   scopeOptions,
   onSelectScope,
-  quickPicks,
-  quickPickLabel = 'Suggested',
   exercises,
   emptyText,
   isAddMode,
@@ -111,25 +103,6 @@ export function ExercisePickerSheet<TScope extends string = string>({
             style={styles.list}
             contentContainerStyle={styles.listBody}
           >
-            {quickPicks.length > 0 && (
-              <View>
-                <Text style={styles.sectionLabel}>{quickPickLabel}</Text>
-                <View style={styles.quickPickRow}>
-                  {quickPicks.map((exercise) => (
-                    <Pressable
-                      key={`quick-${exercise.id}`}
-                      style={styles.quickPickChip}
-                      onPress={() => onChooseExercise(exercise.id)}
-                      accessibilityLabel={`Quick pick ${exercise.name}`}
-                    >
-                      <Text style={styles.quickPickText}>
-                        + {exercise.name}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            )}
             {exercises.length === 0 ? (
               <Text style={styles.emptyText}>{emptyText}</Text>
             ) : (
@@ -190,36 +163,6 @@ const styles = StyleSheet.create({
   scopeRow: {
     gap: 6,
     paddingVertical: 2,
-  },
-  sectionLabel: {
-    color: PALETTE.muted,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    marginBottom: 6,
-  },
-  quickPickRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 4,
-  },
-  quickPickChip: {
-    minHeight: 44,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: PALETTE.chipFill,
-    borderColor: PALETTE.chipLine,
-    borderWidth: 1,
-    borderRadius: 10,
-  },
-  quickPickText: {
-    color: PALETTE.text,
-    fontSize: 12,
-    fontWeight: '700',
   },
   // The list owns the card's remaining height and scrolls inside it; the
   // pills above stay put no matter how long the catalog gets.

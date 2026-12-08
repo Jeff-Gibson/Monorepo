@@ -58,11 +58,7 @@ export function ReplaceExerciseSheet({
 }: ReplaceExerciseSheetProps): React.ReactElement {
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
   const scopedChoices = getSlotStepReplaceChoices(exerciseChoices, scope);
-  // Quick-picks are an Add-mode shortcut only: the first four of the scoped
-  // list (v1 common-choices rule). The Replace sheet keeps its existing
-  // single list, so a replacement never duplicates the main list.
   const isAddMode = target.mode === 'add';
-  const quickPicks = isAddMode ? scopedChoices.slice(0, 4) : [];
   const scopeOptions: readonly ExercisePickerScopeOption<SlotStepReplaceScope>[] =
     getSlotStepReplaceScopeOptions(scope);
 
@@ -84,7 +80,6 @@ export function ReplaceExerciseSheet({
       }
       scopeOptions={scopeOptions}
       onSelectScope={onSelectScope}
-      quickPicks={quickPicks}
       exercises={scopedChoices}
       emptyText={
         scope === 'All'
