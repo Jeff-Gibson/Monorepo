@@ -532,10 +532,8 @@ export function MesocyclesScreen({
         <ReplaceExerciseSheet
           wizard={wizard}
           target={{
+            mode: 'add',
             dayNumber: addTargetDay,
-            slotId: '',
-            muscleGroup: 'Chest',
-            exerciseName: null,
           }}
           scope={addScope}
           onSelectScope={setAddScope}

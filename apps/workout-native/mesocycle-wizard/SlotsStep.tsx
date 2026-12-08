@@ -44,6 +44,31 @@ interface SlotsStepProps {
   readonly onOpenAddSheet: (dayNumber: number) => void;
 }
 
+interface AddExerciseButtonProps {
+  readonly dayNumber: number;
+  readonly onPress: () => void;
+}
+
+/**
+ * The Add control every Workout pane offers — over the empty-state card
+ * and at the end of a filled day alike. One shape, one screen-reader
+ * label.
+ */
+function AddExerciseButton({
+  dayNumber,
+  onPress,
+}: AddExerciseButtonProps): React.ReactElement {
+  return (
+    <Pressable
+      style={styles.addButton}
+      onPress={onPress}
+      accessibilityLabel={`Add Exercise to Day ${dayNumber}`}
+    >
+      <Text style={styles.replaceChipText}>+ Add Exercise</Text>
+    </Pressable>
+  );
+}
+
 /**
  * Step 3 — day-by-day Exercise Slots. Day pills / prev-next arrows /
  * horizontal paging all drive one activeDayNumber; every pane renders
@@ -75,6 +100,7 @@ export function SlotsStep({
     const openSheet = (): void => {
       onOpenReplaceSheet({
         ...slotRef,
+        mode: 'replace',
         muscleGroup: card.muscleGroup,
         exerciseName: card.exerciseName,
       });
@@ -218,13 +244,10 @@ export function SlotsStep({
                   <Text style={styles.dayEmptyText}>
                     Every Exercise Slot was removed from this Workout.
                   </Text>
-                  <Pressable
-                    style={styles.replaceChip}
+                  <AddExerciseButton
+                    dayNumber={day.dayNumber}
                     onPress={() => onOpenAddSheet(day.dayNumber)}
-                    accessibilityLabel={`Add Exercise to Day ${day.dayNumber}`}
-                  >
-                    <Text style={styles.replaceChipText}>Add Exercise</Text>
-                  </Pressable>
+                  />
                 </View>
               ) : (
                 <>
@@ -233,13 +256,10 @@ export function SlotsStep({
                     day.dayNumber,
                     wizard.exercises
                   ).map((card) => renderSlotCard(day.dayNumber, card))}
-                  <Pressable
-                    style={styles.addButton}
+                  <AddExerciseButton
+                    dayNumber={day.dayNumber}
                     onPress={() => onOpenAddSheet(day.dayNumber)}
-                    accessibilityLabel={`Add Exercise to Day ${day.dayNumber}`}
-                  >
-                    <Text style={styles.replaceChipText}>+ Add Exercise</Text>
-                  </Pressable>
+                  />
                 </>
               )}
             </ScrollView>

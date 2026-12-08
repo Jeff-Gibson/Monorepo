@@ -20,19 +20,27 @@ import {
 import { PALETTE, optionPillStyles } from '../shared-ui';
 
 /**
- * The Exercise Slot the replace sheet is editing. The sheet's muscle scope
- * starts at the slot's own Primary Muscle Group; widening to All Muscle
- * Groups keeps the engine's realignment law reachable (a replacement from
- * another muscle retargets the slot).
+ * The Exercise sheet's target. Add and Replace are explicit modes — never a
+ * sentinel slotId — so the sheet always knows whether a slot exists. The
+ * screen passes `{ mode: 'add', dayNumber }` for a new slot, and SlotsStep
+ * passes the filled (or empty) slot for a replacement.
  */
 export interface ReplaceTargetSlot extends MesocycleBuilderSlotRef {
+  readonly mode: 'replace';
   readonly muscleGroup: PrimaryMuscleGroup;
   readonly exerciseName: string | null;
 }
 
+export interface AddTargetSlot {
+  readonly mode: 'add';
+  readonly dayNumber: number;
+}
+
+export type ExerciseSheetTarget = AddTargetSlot | ReplaceTargetSlot;
+
 interface ReplaceExerciseSheetProps {
   readonly wizard: MesocycleBuilderState;
-  readonly target: ReplaceTargetSlot;
+  readonly target: ExerciseSheetTarget;
   readonly scope: SlotStepReplaceScope;
   readonly onSelectScope: (scope: SlotStepReplaceScope) => void;
   readonly onChooseExercise: (exerciseId: string) => void;
@@ -54,29 +62,29 @@ export function ReplaceExerciseSheet({
 }: ReplaceExerciseSheetProps): React.ReactElement {
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
   const scopedChoices = getSlotStepReplaceChoices(exerciseChoices, scope);
-  // Add mode reuses this sheet in Choose Exercise mode: the screen passes a
-  // placeholder slotId ('') since there is no slot yet. The title already
-  // reads Choose Exercise when no Exercise is set; the subtitle names the day.
-  const isAddMode = target.slotId === '';
-  const quickPicks = scopedChoices.slice(0, 4);
+  // Quick-picks are an Add-mode shortcut only: the first four of the scoped
+  // list (v1 common-choices rule). The Replace sheet keeps its existing
+  // single list, so a replacement never duplicates the main list.
+  const isAddMode = target.mode === 'add';
+  const quickPicks = isAddMode ? scopedChoices.slice(0, 4) : [];
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View style={styles.replaceSheetCard}>
           <Text style={styles.replaceSheetTitle}>
-            {target.exerciseName === null
-              ? 'Choose Exercise'
-              : 'Replace Exercise'}
+            {target.mode === 'replace' && target.exerciseName !== null
+              ? 'Replace Exercise'
+              : 'Choose Exercise'}
           </Text>
           <Text style={styles.replaceSheetSubtitle}>
-            {isAddMode
+            {target.mode === 'add'
               ? `Day ${target.dayNumber} • Add Exercise`
-              : `Day ${target.dayNumber} • ${target.muscleGroup}`}
-            {!isAddMode &&
-              (target.exerciseName === null
-                ? ' — Empty Slot'
-                : ` — ${target.exerciseName}`)}
+              : `Day ${target.dayNumber} • ${target.muscleGroup}${
+                  target.exerciseName === null
+                    ? ' — Empty Slot'
+                    : ` — ${target.exerciseName}`
+                }`}
           </Text>
 
           <ScrollView
@@ -135,7 +143,9 @@ export function ReplaceExerciseSheet({
                   key={exercise.id}
                   style={styles.replaceOptionRow}
                   onPress={() => onChooseExercise(exercise.id)}
-                  accessibilityLabel={`Choose ${exercise.name}`}
+                  accessibilityLabel={
+                    isAddMode ? `Choose ${exercise.name}` : undefined
+                  }
                 >
                   <Text style={styles.replaceOptionName}>{exercise.name}</Text>
                   <Text style={styles.replaceOptionDetail}>
