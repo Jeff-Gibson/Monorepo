@@ -11,7 +11,7 @@ A planned multi-week hypertrophy training block (typically 4 to 8 **Microcycles*
 _Avoid_: Program, block, routine, plan
 
 **Microcycle**:
-A single training week within a **Mesocycle**, carrying a week-level target **RIR** (or **Deload** designation) and a fixed sequence of scheduled **Workouts**.
+A single training week within a **Mesocycle**, carrying a week-level target **RIR** (or **Deload** designation) and a fixed sequence of scheduled **Workouts**. In code and docs say **Microcycle**; in user-facing copy say "week(s)".
 _Avoid_: Training week, cycle week
 
 **Deload**:

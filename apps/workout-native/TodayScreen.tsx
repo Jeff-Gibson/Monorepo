@@ -31,10 +31,14 @@ import {
   ExerciseRepository,
   MesocycleRepository,
 } from '@monorepo/workout-data-access/core';
+import { getTodayEmptyState, type TodayEmptyState } from './today-empty-state';
+import { emptyStateStyles, errorToMessage } from './shared-ui';
 
 export interface TodayScreenProps {
   readonly mesocycleRepository: MesocycleRepository;
   readonly exerciseRepository: ExerciseRepository;
+  /** Opens the Mesocycles tab — Today's empty states nudge there (JEF-33). */
+  readonly onOpenMesocycles: () => void;
 }
 
 const PALETTE = {
@@ -64,6 +68,26 @@ interface ScaleOption<Rating extends number> {
   readonly rating: Rating;
   readonly word: string;
 }
+
+// Today's no-Workout copy (JEF-33): both no-Active states point at the
+// Mesocycles tab, where the builder lives. Wording follows the domain
+// glossary — Mesocycle, Workout — and the landed screens' tone.
+const TODAY_EMPTY_STATE_COPY: Record<
+  Extract<
+    TodayEmptyState,
+    { kind: 'noMesocycles' | 'noActiveMesocycle' }
+  >['kind'],
+  { readonly title: string; readonly body: string }
+> = {
+  noMesocycles: {
+    title: 'No Mesocycle yet',
+    body: 'Nothing is planned — build your first Mesocycle and its next Workout shows up here.',
+  },
+  noActiveMesocycle: {
+    title: 'No active Mesocycle',
+    body: 'No Mesocycle is Active right now — build a new one and its next Workout shows up here.',
+  },
+};
 
 const SORENESS_SCALE: readonly ScaleOption<SorenessRating>[] = [
   { rating: 1, word: 'None' },
@@ -267,6 +291,7 @@ function PopupSheetFrame({
 export function TodayScreen({
   mesocycleRepository,
   exerciseRepository,
+  onOpenMesocycles,
 }: TodayScreenProps): React.ReactElement {
   const insets = useSafeAreaInsets();
 
@@ -276,6 +301,10 @@ export function TodayScreen({
   const [priorMesocycles, setPriorMesocycles] = useState<readonly Mesocycle[]>(
     []
   );
+  // Drives Today's fresh-install distinction (JEF-33): no Mesocycle at
+  // all nudges building the first one; Mesocycles without an Active one
+  // nudges building the next.
+  const [totalMesocycles, setTotalMesocycles] = useState(0);
   const [exercises, setExercises] = useState<readonly Exercise[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -311,11 +340,10 @@ export function TodayScreen({
       setPriorMesocycles(
         allMesocycles.filter((m) => !active || m.id !== active.id)
       );
+      setTotalMesocycles(allMesocycles.length);
       setLoadError(null);
     } catch (err: unknown) {
-      setLoadError(
-        err instanceof Error ? err.message : 'Failed to load today’s workout.'
-      );
+      setLoadError(errorToMessage(err, 'Failed to load today’s workout.'));
     } finally {
       setIsLoading(false);
     }
@@ -342,32 +370,54 @@ export function TodayScreen({
     );
   }
 
-  if (activeMesocycle === null) {
+  const todayContext =
+    activeMesocycle === null
+      ? null
+      : getTodayWorkoutContext(activeMesocycle, exercises, priorMesocycles);
+
+  const emptyState = getTodayEmptyState({
+    activeMesocycle,
+    totalMesocycles,
+    hasTodayWorkout: todayContext !== null,
+  });
+
+  if (emptyState !== null) {
+    if (emptyState.kind === 'allWorkoutsCompleted') {
+      return (
+        <View style={styles.centerState}>
+          <Text style={styles.centerStateTitle}>
+            {emptyState.mesocycle.name}
+          </Text>
+          <Text style={styles.centerStateBody}>
+            All scheduled Workouts in this Mesocycle are Completed!
+          </Text>
+        </View>
+      );
+    }
+
+    const copy = TODAY_EMPTY_STATE_COPY[emptyState.kind];
     return (
       <View style={styles.centerState}>
-        <Text style={styles.centerStateTitle}>Today's Workout</Text>
-        <Text style={styles.centerStateBody}>
-          No active Mesocycle scheduled.
-        </Text>
+        <View style={emptyStateStyles.emptyStateCard}>
+          <Text style={emptyStateStyles.emptyStateTitle}>{copy.title}</Text>
+          <Text style={emptyStateStyles.emptyStateBody}>{copy.body}</Text>
+          <Pressable
+            style={styles.emptyStateAction}
+            onPress={onOpenMesocycles}
+            accessibilityLabel="Open the Mesocycles tab to build a Mesocycle"
+          >
+            <Text style={styles.emptyStateActionText}>Build a Mesocycle →</Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
 
-  const todayContext = getTodayWorkoutContext(
-    activeMesocycle,
-    exercises,
-    priorMesocycles
-  );
-
+  // getTodayEmptyState returns null only when todayContext found a
+  // Workout to train, so this guard is unreachable by contract — it
+  // keeps the destructuring below narrowed for TypeScript.
   if (todayContext === null) {
-    return (
-      <View style={styles.centerState}>
-        <Text style={styles.centerStateTitle}>{activeMesocycle.name}</Text>
-        <Text style={styles.centerStateBody}>
-          All scheduled Workouts in this Mesocycle are Completed!
-        </Text>
-      </View>
-    );
+    return <View style={styles.screen} />;
   }
 
   const { mesocycle, microcycle, workout, totalSets, estimatedMinutes, slots } =
@@ -907,6 +957,21 @@ const styles = StyleSheet.create({
     color: PALETTE.muted,
     fontSize: 14,
     textAlign: 'center',
+  },
+  emptyStateAction: {
+    marginTop: 6,
+    backgroundColor: PALETTE.btnFill,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyStateActionText: {
+    color: PALETTE.btnInk,
+    fontSize: 13,
+    fontWeight: '800',
   },
   header: {
     flexDirection: 'row',
