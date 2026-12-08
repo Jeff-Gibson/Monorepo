@@ -41,6 +41,7 @@ interface SlotsStepProps {
     exerciseId: string
   ) => void;
   readonly onOpenReplaceSheet: (target: ReplaceTargetSlot) => void;
+  readonly onOpenAddSheet: (dayNumber: number) => void;
 }
 
 /**
@@ -58,6 +59,7 @@ export function SlotsStep({
   onRemoveSlot,
   onApplySlotExercise,
   onOpenReplaceSheet,
+  onOpenAddSheet,
 }: SlotsStepProps): React.ReactElement {
   const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
@@ -216,13 +218,29 @@ export function SlotsStep({
                   <Text style={styles.dayEmptyText}>
                     Every Exercise Slot was removed from this Workout.
                   </Text>
+                  <Pressable
+                    style={styles.replaceChip}
+                    onPress={() => onOpenAddSheet(day.dayNumber)}
+                    accessibilityLabel={`Add Exercise to Day ${day.dayNumber}`}
+                  >
+                    <Text style={styles.replaceChipText}>Add Exercise</Text>
+                  </Pressable>
                 </View>
               ) : (
-                getSlotStepSlotCards(
-                  wizard.draftWorkouts,
-                  day.dayNumber,
-                  wizard.exercises
-                ).map((card) => renderSlotCard(day.dayNumber, card))
+                <>
+                  {getSlotStepSlotCards(
+                    wizard.draftWorkouts,
+                    day.dayNumber,
+                    wizard.exercises
+                  ).map((card) => renderSlotCard(day.dayNumber, card))}
+                  <Pressable
+                    style={styles.addButton}
+                    onPress={() => onOpenAddSheet(day.dayNumber)}
+                    accessibilityLabel={`Add Exercise to Day ${day.dayNumber}`}
+                  >
+                    <Text style={styles.replaceChipText}>+ Add Exercise</Text>
+                  </Pressable>
+                </>
               )}
             </ScrollView>
           </View>
@@ -389,5 +407,17 @@ const styles = StyleSheet.create({
     color: PALETTE.text,
     fontSize: 12,
     fontWeight: '700',
+  },
+  addButton: {
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+    borderStyle: 'dashed',
   },
 });
