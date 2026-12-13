@@ -175,7 +175,7 @@ export function ReplaceExerciseSheet({
                     onPress={() =>
                       setCustomPrimaryMuscle(muscle as PrimaryMuscleGroup)
                     }
-                    accessibilityLabel={`Primary muscle ${muscle}`}
+                    accessibilityLabel={`Primary muscle group ${muscle}`}
                   >
                     <Text
                       style={[
@@ -210,7 +210,7 @@ export function ReplaceExerciseSheet({
                         muscle as SecondaryMuscleGroup
                       )
                     }
-                    accessibilityLabel={`Secondary muscle ${muscle}`}
+                    accessibilityLabel={`Secondary muscle group ${muscle}`}
                   >
                     <Text
                       style={[
