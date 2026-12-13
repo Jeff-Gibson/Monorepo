@@ -768,6 +768,64 @@ export function replaceExerciseInDraftSlot(
   });
 }
 
+export interface AppendExerciseSlotToDraftWorkoutInput {
+  readonly dayNumber: number;
+  readonly exerciseId: string;
+  readonly exercises?: readonly Exercise[];
+  readonly musclePriorities?: Readonly<Record<MuscleGroup, MusclePriority>>;
+  readonly volumeLandmarks?: Readonly<Record<MuscleGroup, VolumeLandmarks>>;
+}
+
+// Build-time slot addition: the chosen Exercise appends as a new Draft Exercise
+// Slot at the end of the day with the next orderIndex, its Muscle Group from the
+// Exercise's Primary Muscle Group, the standard per-Exercise week-1 set count for
+// that muscle/priority, and a Deload count from the same rounding rule the
+// generator uses. Returns the input array unchanged when the day does not exist.
+export function appendExerciseSlotToDraftWorkout(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  input: AppendExerciseSlotToDraftWorkoutInput
+): readonly DraftScheduledWorkout[] {
+  const targetWorkout = draftWorkouts.find(
+    (d) => d.dayNumber === input.dayNumber
+  );
+  if (!targetWorkout) {
+    return draftWorkouts;
+  }
+
+  const catalog = input.exercises ?? SEEDED_EXERCISES;
+  const exercise = catalog.find((ex) => ex.id === input.exerciseId);
+  if (!exercise) {
+    throw new Error(`Unknown Exercise: ${input.exerciseId}`);
+  }
+
+  const muscleGroup = exercise.primaryMuscleGroup;
+  const priority = input.musclePriorities?.[muscleGroup] ?? 'Maintain';
+  const week1SetCount = getWeek1TargetDirectSets(
+    muscleGroup,
+    priority,
+    input.volumeLandmarks ?? DEFAULT_VOLUME_LANDMARKS
+  );
+  const deloadSetCount = Math.max(1, Math.floor(week1SetCount / 2));
+  const nextOrderIndex =
+    targetWorkout.slots.reduce((max, s) => Math.max(max, s.orderIndex), 0) + 1;
+
+  const newSlot: DraftExerciseSlot = {
+    id: generateUuidV4(),
+    orderIndex: nextOrderIndex,
+    muscleGroup,
+    exerciseId: exercise.id,
+    week1SetCount,
+    deloadSetCount,
+  };
+
+  return draftWorkouts.map((workout) => {
+    if (workout.dayNumber !== input.dayNumber) {
+      return workout;
+    }
+    return { ...workout, slots: [...workout.slots, newSlot] };
+  });
+}
+
 export interface CreateMaterializedMesocycleInput {
   readonly id?: string;
   readonly name: string;

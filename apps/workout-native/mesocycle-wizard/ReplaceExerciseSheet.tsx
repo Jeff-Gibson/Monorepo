@@ -28,57 +28,67 @@ import {
   getSlotStepReplaceScopeOptions,
   SlotStepReplaceScope,
 } from '../mesocycle-wizard-view-model';
-import { PALETTE, optionPillStyles } from '../shared-ui';
+import { errorToMessage, PALETTE, optionPillStyles } from '../shared-ui';
+import {
+  ExercisePickerSheet,
+  ExercisePickerScopeOption,
+} from './ExercisePickerSheet';
 
 /**
- * The Exercise Slot the replace sheet is editing. The sheet's muscle scope
- * starts at the slot's own Primary Muscle Group; widening to All Muscle
- * Groups keeps the engine's realignment law reachable (a replacement from
- * another muscle retargets the slot).
+ * The Exercise sheet's target. Add and Replace are explicit modes — never a
+ * sentinel slotId — so the sheet always knows whether a slot exists. The
+ * screen passes `{ mode: 'add', dayNumber }` for a new slot, and SlotsStep
+ * passes the filled (or empty) slot for a replacement.
  */
 export interface ReplaceTargetSlot extends MesocycleBuilderSlotRef {
+  readonly mode: 'replace';
   readonly muscleGroup: PrimaryMuscleGroup;
   readonly exerciseName: string | null;
 }
 
+export interface AddTargetSlot {
+  readonly mode: 'add';
+  readonly dayNumber: number;
+}
+
+export type ExerciseSheetTarget = AddTargetSlot | ReplaceTargetSlot;
+
 interface ReplaceExerciseSheetProps {
   readonly wizard: MesocycleBuilderState;
-  readonly target: ReplaceTargetSlot;
+  readonly target: ExerciseSheetTarget;
   readonly scope: SlotStepReplaceScope;
   readonly searchQuery: string;
-  readonly isCreatingCustom: boolean;
-  readonly createCustomError: string | null;
   readonly onSelectScope: (scope: SlotStepReplaceScope) => void;
   readonly onSearchChange: (query: string) => void;
   readonly onChooseExercise: (exerciseId: string) => void;
   readonly onClose: () => void;
-  readonly onStartCreateCustom: () => void;
-  readonly onCancelCreateCustom: () => void;
+  /**
+   * Persists the inline Custom Exercise to the same on-device catalog as
+   * the Exercises tab and applies it to the caller's target (replace
+   * auto-selects into the slot; add appends the slot). Resolves on success;
+   * the wrapper surfaces rejections inline without leaving the sheet.
+   */
   readonly onConfirmCreateCustom: (
     input: CreateCustomExerciseInput
-  ) => Promise<void> | void;
+  ) => Promise<unknown>;
 }
 
 /**
- * The full Exercise catalog filtered by the active Equipment Profile and
- * scoped by Muscle Group — the Choose / Replace sheet behind every
- * slot card. Search narrows by name within the active filters; the
- * inline creation form reuses the Exercises tab fields and persists to
- * the same on-device catalog, auto-selecting into the slot.
+ * Wizard wiring over the reusable ExercisePickerSheet: the full Exercise
+ * catalog filtered by the active Equipment Profile, scoped by Muscle
+ * Group, narrowed by name search — plus the inline New Custom Exercise
+ * flow. Any future "add an Exercise" surface reuses ExercisePickerSheet
+ * directly with its own catalog mapping; creation stays wizard-only here.
  */
 export function ReplaceExerciseSheet({
   wizard,
   target,
   scope,
   searchQuery,
-  isCreatingCustom,
-  createCustomError,
   onSelectScope,
   onSearchChange,
   onChooseExercise,
   onClose,
-  onStartCreateCustom,
-  onCancelCreateCustom,
   onConfirmCreateCustom,
 }: ReplaceExerciseSheetProps): React.ReactElement {
   const exerciseChoices = getMesocycleBuilderExerciseChoices(
@@ -90,30 +100,36 @@ export function ReplaceExerciseSheet({
     scope,
     searchQuery
   );
-  const title = getReplaceSheetTitle(
-    target.exerciseName,
-    isCreatingCustom ? 'create' : 'browse'
-  );
+  const scopeOptions: readonly ExercisePickerScopeOption<SlotStepReplaceScope>[] =
+    getSlotStepReplaceScopeOptions(scope);
+  const isAddMode = target.mode === 'add';
 
+  const [isCreatingCustom, setIsCreatingCustom] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customPrimaryMuscle, setCustomPrimaryMuscle] =
-    useState<PrimaryMuscleGroup>(target.muscleGroup);
+    useState<PrimaryMuscleGroup>(
+      target.mode === 'replace' ? target.muscleGroup : 'Chest'
+    );
   const [customSecondaryMuscles, setCustomSecondaryMuscles] = useState<
     SecondaryMuscleGroup[]
   >([]);
   const [customEquipmentType, setCustomEquipmentType] =
     useState<EquipmentType>('Dumbbell');
   const [customMinLoadIncrement, setCustomMinLoadIncrement] = useState('5');
+  const [customFormError, setCustomFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isCreatingCustom) {
       setCustomName('');
-      setCustomPrimaryMuscle(target.muscleGroup);
+      setCustomPrimaryMuscle(
+        target.mode === 'replace' ? target.muscleGroup : 'Chest'
+      );
       setCustomSecondaryMuscles([]);
       setCustomEquipmentType('Dumbbell');
       setCustomMinLoadIncrement('5');
+      setCustomFormError(null);
     }
-  }, [isCreatingCustom, target.muscleGroup, target.dayNumber, target.slotId]);
+  }, [isCreatingCustom, target]);
 
   const handleToggleSecondaryMuscle = (muscle: SecondaryMuscleGroup): void => {
     setCustomSecondaryMuscles((prev) =>
@@ -124,31 +140,41 @@ export function ReplaceExerciseSheet({
   };
 
   const handleConfirmCreate = (): void => {
+    setCustomFormError(null);
     void onConfirmCreateCustom({
       name: customName,
       primaryMuscleGroup: customPrimaryMuscle,
       secondaryMuscleGroups: customSecondaryMuscles,
       equipmentType: customEquipmentType,
       minLoadIncrement: Number(customMinLoadIncrement),
-    });
+    }).then(
+      () => {
+        setIsCreatingCustom(false);
+      },
+      (err: unknown) => {
+        setCustomFormError(
+          errorToMessage(err, 'Failed to create Custom Exercise.')
+        );
+      }
+    );
   };
 
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalBackdrop}>
-        <View style={styles.replaceSheetCard}>
-          <Text style={styles.replaceSheetTitle}>{title}</Text>
-          <Text style={styles.replaceSheetSubtitle}>
-            Day {target.dayNumber} • {target.muscleGroup}
-            {target.exerciseName === null
-              ? ' — Empty Slot'
-              : ` — ${target.exerciseName}`}
-          </Text>
-
-          {isCreatingCustom ? (
+  if (isCreatingCustom) {
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.createSheetCard}>
+            <Text style={styles.sheetTitle}>
+              {getReplaceSheetTitle(null, 'create')}
+            </Text>
+            <Text style={styles.sheetSubtitle}>
+              {target.mode === 'add'
+                ? `Day ${target.dayNumber} • Add Exercise`
+                : `Day ${target.dayNumber} • ${target.muscleGroup}`}
+            </Text>
             <ScrollView contentContainerStyle={styles.createBody}>
-              {createCustomError !== null && (
-                <Text style={styles.formError}>{createCustomError}</Text>
+              {customFormError !== null && (
+                <Text style={styles.formError}>{customFormError}</Text>
               )}
 
               <Text style={styles.detailLabel}>Exercise Name</Text>
@@ -276,107 +302,70 @@ export function ReplaceExerciseSheet({
                 </Pressable>
                 <Pressable
                   style={styles.cancelButton}
-                  onPress={onCancelCreateCustom}
+                  onPress={() => setIsCreatingCustom(false)}
                   accessibilityLabel="Cancel custom exercise creation"
                 >
                   <Text style={styles.cancelButtonText}>Cancel</Text>
                 </Pressable>
               </View>
             </ScrollView>
-          ) : (
-            <>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search exercises by name…"
-                placeholderTextColor={PALETTE.dim}
-                value={searchQuery}
-                onChangeText={onSearchChange}
-                accessibilityLabel="Search Exercises"
-                accessibilityHint="Filters the picker by exercise name"
-                autoCorrect={false}
-              />
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.replaceScopeRow}
-              >
-                {getSlotStepReplaceScopeOptions(scope).map((option) => (
-                  <Pressable
-                    key={option.scope}
-                    style={[
-                      optionPillStyles.optionPill,
-                      option.isActive && optionPillStyles.optionPillActive,
-                    ]}
-                    onPress={() => onSelectScope(option.scope)}
-                  >
-                    <Text
-                      style={[
-                        optionPillStyles.optionPillText,
-                        option.isActive &&
-                          optionPillStyles.optionPillTextActive,
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-
-              <ScrollView
-                style={styles.replaceList}
-                contentContainerStyle={styles.replaceListBody}
-              >
-                {scopedChoices.length === 0 ? (
-                  <>
-                    <Text style={styles.replaceEmptyText}>
-                      {getReplaceSheetEmptyMessage(scope, searchQuery)}
-                    </Text>
-                    <Pressable
-                      style={styles.createButton}
-                      onPress={onStartCreateCustom}
-                      accessibilityLabel="Create custom exercise"
-                    >
-                      <Text style={styles.createButtonText}>
-                        + New Custom Exercise
-                      </Text>
-                    </Pressable>
-                  </>
-                ) : (
-                  <>
-                    {scopedChoices.map((exercise) => (
-                      <Pressable
-                        key={exercise.id}
-                        style={styles.replaceOptionRow}
-                        onPress={() => onChooseExercise(exercise.id)}
-                      >
-                        <Text style={styles.replaceOptionName}>
-                          {exercise.name}
-                        </Text>
-                        <Text style={styles.replaceOptionDetail}>
-                          {exercise.primaryMuscleGroup} •{' '}
-                          {exercise.equipmentType}
-                          {exercise.isCustom ? ' • Custom' : ''}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    <Pressable
-                      style={styles.createButton}
-                      onPress={onStartCreateCustom}
-                      accessibilityLabel="Create custom exercise"
-                    >
-                      <Text style={styles.createButtonText}>
-                        + New Custom Exercise
-                      </Text>
-                    </Pressable>
-                  </>
-                )}
-              </ScrollView>
-            </>
-          )}
+          </View>
         </View>
-      </View>
-    </Modal>
+      </Modal>
+    );
+  }
+
+  return (
+    <ExercisePickerSheet
+      title={
+        target.mode === 'replace'
+          ? getReplaceSheetTitle(target.exerciseName, 'browse')
+          : 'Choose Exercise'
+      }
+      subtitle={
+        target.mode === 'add'
+          ? `Day ${target.dayNumber} • Add Exercise`
+          : `Day ${target.dayNumber} • ${target.muscleGroup}${
+              target.exerciseName === null
+                ? ' — Empty Slot'
+                : ` — ${target.exerciseName}`
+            }`
+      }
+      scopeOptions={scopeOptions}
+      onSelectScope={onSelectScope}
+      exercises={scopedChoices.map((exercise) => ({
+        id: exercise.id,
+        name: exercise.name,
+        primaryMuscleGroup: exercise.primaryMuscleGroup,
+        equipmentType: exercise.equipmentType,
+        isCustom: exercise.isCustom,
+      }))}
+      emptyText={getReplaceSheetEmptyMessage(scope, searchQuery)}
+      isAddMode={isAddMode}
+      onChooseExercise={onChooseExercise}
+      onClose={onClose}
+      searchControl={
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search exercises by name…"
+          placeholderTextColor={PALETTE.dim}
+          value={searchQuery}
+          onChangeText={onSearchChange}
+          accessibilityLabel="Search Exercises"
+          accessibilityHint="Filters the picker by exercise name"
+          autoCorrect={false}
+        />
+      }
+      footerControl={
+        <Pressable
+          style={styles.createButton}
+          onPress={() => setIsCreatingCustom(true)}
+          accessibilityLabel="Create custom exercise"
+        >
+          <Text style={styles.createButtonText}>+ New Custom Exercise</Text>
+        </Pressable>
+      }
+    />
   );
 }
 
@@ -387,7 +376,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 16,
   },
-  replaceSheetCard: {
+  createSheetCard: {
     backgroundColor: PALETTE.modalBg,
     borderColor: PALETTE.modalLine,
     borderWidth: 1,
@@ -396,12 +385,12 @@ const styles = StyleSheet.create({
     gap: 10,
     maxHeight: '82%',
   },
-  replaceSheetTitle: {
+  sheetTitle: {
     color: PALETTE.text,
     fontSize: 16,
     fontWeight: '700',
   },
-  replaceSheetSubtitle: {
+  sheetSubtitle: {
     color: PALETTE.muted,
     fontSize: 12,
   },
@@ -414,41 +403,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-  },
-  replaceScopeRow: {
-    gap: 6,
-    paddingVertical: 2,
-  },
-  replaceList: {
-    flexGrow: 0,
-  },
-  replaceListBody: {
-    gap: 8,
-    paddingBottom: 4,
-  },
-  replaceOptionRow: {
-    backgroundColor: PALETTE.panel,
-    borderColor: PALETTE.line,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    gap: 3,
-  },
-  replaceOptionName: {
-    color: PALETTE.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  replaceOptionDetail: {
-    color: PALETTE.muted,
-    fontSize: 11,
-  },
-  replaceEmptyText: {
-    color: PALETTE.dim,
-    fontSize: 12,
-    lineHeight: 18,
-    paddingVertical: 12,
   },
   createButton: {
     backgroundColor: PALETTE.panel,

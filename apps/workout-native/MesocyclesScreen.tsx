@@ -30,6 +30,7 @@ import {
   MesocycleBuilderSlotRef,
   MesocycleBuilderState,
   MesocycleBuilderStructure,
+  addMesocycleBuilderExerciseSlot,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   saveMesocycle,
@@ -89,10 +90,9 @@ export function MesocyclesScreen({
   );
   const [replaceScope, setReplaceScope] = useState<SlotStepReplaceScope>('All');
   const [replaceSearchQuery, setReplaceSearchQuery] = useState('');
-  const [isCreatingCustom, setIsCreatingCustom] = useState(false);
-  const [createCustomError, setCreateCustomError] = useState<string | null>(
-    null
-  );
+  const [addTargetDay, setAddTargetDay] = useState<number | null>(null);
+  const [addScope, setAddScope] = useState<SlotStepReplaceScope>('All');
+  const [addSearchQuery, setAddSearchQuery] = useState('');
   const [isSavingMesocycle, setIsSavingMesocycle] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const slotsPagerRef = useRef<ScrollViewInstance>(null);
@@ -266,15 +266,16 @@ export function MesocyclesScreen({
     setReplaceTarget(target);
     setReplaceScope(target.muscleGroup);
     setReplaceSearchQuery('');
-    setIsCreatingCustom(false);
-    setCreateCustomError(null);
   };
 
   const closeReplaceSheet = (): void => {
     setReplaceTarget(null);
     setReplaceSearchQuery('');
-    setIsCreatingCustom(false);
-    setCreateCustomError(null);
+  };
+
+  const closeAddSheet = (): void => {
+    setAddTargetDay(null);
+    setAddSearchQuery('');
   };
 
   const handleChooseReplacement = (exerciseId: string): void => {
@@ -285,45 +286,81 @@ export function MesocyclesScreen({
     closeReplaceSheet();
   };
 
-  const handleConfirmCreateCustom = async (
+  /**
+   * Persists a Custom Exercise created inline in either sheet to the same
+   * on-device catalog as the Exercises tab (same domain factory, identical
+   * validation, same custom identity) and grows the builder catalog so the
+   * new Exercise is immediately selectable. The caller applies it to its
+   * own target (replace auto-selects into the slot; add appends the slot).
+   */
+  const handleCreateCustomExercise = async (
     input: CreateCustomExerciseInput
-  ): Promise<void> => {
-    if (replaceTarget === null || wizard === null) {
+  ): Promise<Exercise> => {
+    if (wizard === null) {
+      throw new Error('The Mesocycle builder is not open.');
+    }
+    const created = await exerciseRepository.createCustom(input);
+    setWizardAssets((prev) =>
+      prev === null
+        ? prev
+        : {
+            exercises: [...prev.exercises, created],
+            equipmentProfile: prev.equipmentProfile,
+          }
+    );
+    // Grow the builder catalog without touching draft slots, set counts,
+    // or order — the caller's choose handler performs the slot operation,
+    // which preserves position and set counts by engine law.
+    setWizard((prev) =>
+      prev === null ? prev : addMesocycleBuilderExercise(prev, created)
+    );
+    return created;
+  };
+
+  const handleConfirmReplaceCreateCustom = async (
+    input: CreateCustomExerciseInput
+  ): Promise<string> => {
+    const created = await handleCreateCustomExercise(input);
+    if (replaceTarget !== null) {
+      applySlotExercise(replaceTarget, created.id);
+      closeReplaceSheet();
+    }
+    return created.id;
+  };
+
+  const handleConfirmAddCreateCustom = async (
+    input: CreateCustomExerciseInput
+  ): Promise<string> => {
+    const created = await handleCreateCustomExercise(input);
+    if (wizard !== null && addTargetDay !== null) {
+      setWizard(
+        addMesocycleBuilderExerciseSlot(wizard, {
+          dayNumber: addTargetDay,
+          exerciseId: created.id,
+        })
+      );
+      closeAddSheet();
+    }
+    return created.id;
+  };
+
+  const openAddSheet = (dayNumber: number): void => {
+    setAddTargetDay(dayNumber);
+    setAddScope('All');
+    setAddSearchQuery('');
+  };
+
+  const handleChooseAddition = (exerciseId: string): void => {
+    if (wizard === null || addTargetDay === null) {
       return;
     }
-    try {
-      setCreateCustomError(null);
-      // Same domain factory and on-device catalog as the Exercises tab:
-      // one creation flow, one store, identical validation.
-      const created = await exerciseRepository.createCustom(input);
-      setWizardAssets((prev) =>
-        prev === null
-          ? prev
-          : {
-              exercises: [...prev.exercises, created],
-              equipmentProfile: prev.equipmentProfile,
-            }
-      );
-      // Grow the builder catalog so the new Exercise is immediately
-      // selectable, then auto-select it into the slot. Position and set
-      // counts are preserved by the replace operation.
-      const target = replaceTarget;
-      setWizard((prev) => {
-        if (prev === null) {
-          return prev;
-        }
-        const withCatalog = addMesocycleBuilderExercise(prev, created);
-        return replaceMesocycleBuilderSlotExercise(withCatalog, {
-          ...target,
-          exerciseId: created.id,
-        });
-      });
-      closeReplaceSheet();
-    } catch (err: unknown) {
-      setCreateCustomError(
-        errorToMessage(err, 'Failed to create Custom Exercise.')
-      );
-    }
+    setWizard(
+      addMesocycleBuilderExerciseSlot(wizard, {
+        dayNumber: addTargetDay,
+        exerciseId,
+      })
+    );
+    closeAddSheet();
   };
 
   const handleSaveMesocycle = async (): Promise<void> => {
@@ -340,6 +377,7 @@ export function MesocyclesScreen({
       await mesocycleRepository.create(mesocycle);
       setWizard(null);
       closeReplaceSheet();
+      closeAddSheet();
       await loadMesocycles();
     } catch (err: unknown) {
       setSaveError(errorToMessage(err, 'Failed to save the Mesocycle.'));
@@ -351,6 +389,7 @@ export function MesocyclesScreen({
   const handleCloseWizard = (): void => {
     setWizard(null);
     closeReplaceSheet();
+    closeAddSheet();
     setSaveError(null);
   };
 
@@ -427,6 +466,7 @@ export function MesocyclesScreen({
         onRemoveSlot={handleRemoveSlot}
         onApplySlotExercise={applySlotExercise}
         onOpenReplaceSheet={openReplaceSheet}
+        onOpenAddSheet={openAddSheet}
       />
     );
   } else {
@@ -557,21 +597,28 @@ export function MesocyclesScreen({
           target={replaceTarget}
           scope={replaceScope}
           searchQuery={replaceSearchQuery}
-          isCreatingCustom={isCreatingCustom}
-          createCustomError={createCustomError}
           onSelectScope={setReplaceScope}
           onSearchChange={setReplaceSearchQuery}
           onChooseExercise={handleChooseReplacement}
           onClose={closeReplaceSheet}
-          onStartCreateCustom={() => {
-            setIsCreatingCustom(true);
-            setCreateCustomError(null);
+          onConfirmCreateCustom={handleConfirmReplaceCreateCustom}
+        />
+      )}
+
+      {addTargetDay !== null && (
+        <ReplaceExerciseSheet
+          wizard={wizard}
+          target={{
+            mode: 'add',
+            dayNumber: addTargetDay,
           }}
-          onCancelCreateCustom={() => {
-            setIsCreatingCustom(false);
-            setCreateCustomError(null);
-          }}
-          onConfirmCreateCustom={handleConfirmCreateCustom}
+          scope={addScope}
+          searchQuery={addSearchQuery}
+          onSelectScope={setAddScope}
+          onSearchChange={setAddSearchQuery}
+          onChooseExercise={handleChooseAddition}
+          onClose={closeAddSheet}
+          onConfirmCreateCustom={handleConfirmAddCreateCustom}
         />
       )}
     </View>
