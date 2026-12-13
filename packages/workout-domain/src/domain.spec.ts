@@ -271,6 +271,54 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
     ]);
   });
 
+  it('matches search as a case-insensitive name substring only (AND with filters, Custom included)', () => {
+    // Name-only: 'cable' as a query must not match every Cable exercise,
+    // only names containing 'cable'.
+    const cableByName = filterExercises(SEEDED_EXERCISES, {
+      searchQuery: 'cable',
+    });
+    expect(cableByName.length).toBeGreaterThan(0);
+    for (const exercise of cableByName) {
+      expect(exercise.name.toLowerCase()).toContain('cable');
+    }
+    expect(
+      cableByName.some((exercise) => exercise.equipmentType !== 'Cable')
+    ).toBe(false);
+
+    const upperBench = filterExercises(SEEDED_EXERCISES, {
+      searchQuery: 'BENCH',
+    });
+    expect(upperBench.length).toBeGreaterThan(0);
+    for (const exercise of upperBench) {
+      expect(exercise.name.toLowerCase()).toContain('bench');
+    }
+
+    // AND composition: search narrows within the muscle scope.
+    const chestBench = filterExercises(SEEDED_EXERCISES, {
+      searchQuery: 'bench',
+      primaryMuscleGroup: 'Chest',
+    });
+    expect(chestBench.length).toBeGreaterThan(0);
+    for (const exercise of chestBench) {
+      expect(exercise.primaryMuscleGroup).toBe('Chest');
+      expect(exercise.name.toLowerCase()).toContain('bench');
+    }
+    expect(chestBench.length).toBeLessThanOrEqual(upperBench.length);
+
+    // Custom Exercises are first-class in search.
+    const custom = createCustomExercise({
+      name: 'My Custom Bench Special',
+      primaryMuscleGroup: 'Chest',
+      equipmentType: 'Dumbbell',
+      minLoadIncrement: 2.5,
+    });
+    expect(
+      filterExercises([...SEEDED_EXERCISES, custom], {
+        searchQuery: 'custom bench',
+      }).map((exercise) => exercise.id)
+    ).toContain(custom.id);
+  });
+
   it('constructs and validates custom Exercises with UUIDv4, sync timestamps, and normalized secondary muscle groups', () => {
     const custom = createCustomExercise({
       id: '22222222-2222-4222-8222-222222222222',

@@ -18,6 +18,8 @@ import {
   getMusclePriorityRows,
   getPrebuiltTemplateOptions,
   getRecoveryBudgetMeter,
+  getReplaceSheetEmptyMessage,
+  getReplaceSheetTitle,
   getSetupChoiceCards,
   getSetupStepHint,
   getSlotStepDayNav,
@@ -637,6 +639,96 @@ describe('wizard step 3 replacement choices', () => {
         .filter((option) => option.isActive)
         .map((option) => option.scope)
     ).toEqual(['All']);
+  });
+
+  it('narrows by name search case-insensitively within the muscle scope (AND, never replacing)', () => {
+    const equipmentFiltered = SEEDED_EXERCISES.filter(
+      (exercise) =>
+        exercise.equipmentType === 'Dumbbell' ||
+        exercise.equipmentType === 'Cable'
+    );
+
+    const chestBench = getSlotStepReplaceChoices(
+      equipmentFiltered,
+      'Chest',
+      'bench'
+    );
+    expect(chestBench.length).toBeGreaterThan(0);
+    for (const exercise of chestBench) {
+      expect(exercise.primaryMuscleGroup).toBe('Chest');
+      expect(exercise.name.toLowerCase()).toContain('bench');
+    }
+    expect(chestBench.map((exercise) => exercise.name)).toContain(
+      'Incline Dumbbell Bench Press'
+    );
+
+    // Same query widened to All still narrows by name but keeps every muscle.
+    const allBench = getSlotStepReplaceChoices(
+      equipmentFiltered,
+      'All',
+      'BENCH'
+    );
+    expect(allBench.length).toBeGreaterThanOrEqual(chestBench.length);
+    for (const exercise of allBench) {
+      expect(exercise.name.toLowerCase()).toContain('bench');
+    }
+
+    // Whitespace-only search behaves like no search (scope only).
+    expect(
+      getSlotStepReplaceChoices(equipmentFiltered, 'Chest', '   ').map(
+        (exercise) => exercise.id
+      )
+    ).toEqual(
+      getSlotStepReplaceChoices(equipmentFiltered, 'Chest').map(
+        (exercise) => exercise.id
+      )
+    );
+  });
+
+  it('includes Custom Exercises in search results with no special-casing', () => {
+    const custom = {
+      ...SEEDED_EXERCISES[0],
+      id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',
+      name: 'My Custom Bench Special',
+      primaryMuscleGroup: 'Chest' as const,
+      equipmentType: 'Dumbbell' as const,
+      isCustom: true,
+    };
+    const choices = getSlotStepReplaceChoices(
+      [...SEEDED_EXERCISES, custom],
+      'Chest',
+      'custom bench'
+    );
+
+    expect(choices.map((exercise) => exercise.id)).toContain(custom.id);
+  });
+});
+
+describe('replace sheet titles and empty states', () => {
+  it('titles browse mode by slot state and create mode as New Custom Exercise', () => {
+    expect(getReplaceSheetTitle(null, 'browse')).toBe('Choose Exercise');
+    expect(getReplaceSheetTitle('Barbell Bench Press', 'browse')).toBe(
+      'Replace Exercise'
+    );
+    expect(getReplaceSheetTitle(null, 'create')).toBe('New Custom Exercise');
+    expect(getReplaceSheetTitle('Barbell Bench Press', 'create')).toBe(
+      'New Custom Exercise'
+    );
+  });
+
+  it('points every dead end at creating a Custom Exercise', () => {
+    expect(getReplaceSheetEmptyMessage('All')).toContain(
+      'create a Custom Exercise'
+    );
+    expect(getReplaceSheetEmptyMessage('Chest')).toContain('All Muscle Groups');
+    expect(getReplaceSheetEmptyMessage('Chest')).toContain(
+      'create a Custom Exercise'
+    );
+    expect(getReplaceSheetEmptyMessage('All', 'zyxq')).toContain('zyxq');
+    expect(getReplaceSheetEmptyMessage('All', 'zyxq')).toContain(
+      'create a Custom Exercise'
+    );
+    expect(getReplaceSheetEmptyMessage('Chest', 'zyxq')).toContain('Chest');
   });
 });
 

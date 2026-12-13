@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {
+  CreateCustomExerciseInput,
   EquipmentProfile,
   Exercise,
   Mesocycle,
@@ -24,6 +25,7 @@ import {
   MesocycleRepository,
 } from '@monorepo/workout-data-access/core';
 import {
+  addMesocycleBuilderExercise,
   advanceMesocycleBuilderStep,
   MesocycleBuilderSlotRef,
   MesocycleBuilderState,
@@ -86,6 +88,11 @@ export function MesocyclesScreen({
     null
   );
   const [replaceScope, setReplaceScope] = useState<SlotStepReplaceScope>('All');
+  const [replaceSearchQuery, setReplaceSearchQuery] = useState('');
+  const [isCreatingCustom, setIsCreatingCustom] = useState(false);
+  const [createCustomError, setCreateCustomError] = useState<string | null>(
+    null
+  );
   const [isSavingMesocycle, setIsSavingMesocycle] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const slotsPagerRef = useRef<ScrollViewInstance>(null);
@@ -258,6 +265,16 @@ export function MesocyclesScreen({
   const openReplaceSheet = (target: ReplaceTargetSlot): void => {
     setReplaceTarget(target);
     setReplaceScope(target.muscleGroup);
+    setReplaceSearchQuery('');
+    setIsCreatingCustom(false);
+    setCreateCustomError(null);
+  };
+
+  const closeReplaceSheet = (): void => {
+    setReplaceTarget(null);
+    setReplaceSearchQuery('');
+    setIsCreatingCustom(false);
+    setCreateCustomError(null);
   };
 
   const handleChooseReplacement = (exerciseId: string): void => {
@@ -265,7 +282,48 @@ export function MesocyclesScreen({
       return;
     }
     applySlotExercise(replaceTarget, exerciseId);
-    setReplaceTarget(null);
+    closeReplaceSheet();
+  };
+
+  const handleConfirmCreateCustom = async (
+    input: CreateCustomExerciseInput
+  ): Promise<void> => {
+    if (replaceTarget === null || wizard === null) {
+      return;
+    }
+    try {
+      setCreateCustomError(null);
+      // Same domain factory and on-device catalog as the Exercises tab:
+      // one creation flow, one store, identical validation.
+      const created = await exerciseRepository.createCustom(input);
+      setWizardAssets((prev) =>
+        prev === null
+          ? prev
+          : {
+              exercises: [...prev.exercises, created],
+              equipmentProfile: prev.equipmentProfile,
+            }
+      );
+      // Grow the builder catalog so the new Exercise is immediately
+      // selectable, then auto-select it into the slot. Position and set
+      // counts are preserved by the replace operation.
+      const target = replaceTarget;
+      setWizard((prev) => {
+        if (prev === null) {
+          return prev;
+        }
+        const withCatalog = addMesocycleBuilderExercise(prev, created);
+        return replaceMesocycleBuilderSlotExercise(withCatalog, {
+          ...target,
+          exerciseId: created.id,
+        });
+      });
+      closeReplaceSheet();
+    } catch (err: unknown) {
+      setCreateCustomError(
+        errorToMessage(err, 'Failed to create Custom Exercise.')
+      );
+    }
   };
 
   const handleSaveMesocycle = async (): Promise<void> => {
@@ -281,7 +339,7 @@ export function MesocyclesScreen({
       const mesocycle = saveMesocycle(wizard);
       await mesocycleRepository.create(mesocycle);
       setWizard(null);
-      setReplaceTarget(null);
+      closeReplaceSheet();
       await loadMesocycles();
     } catch (err: unknown) {
       setSaveError(errorToMessage(err, 'Failed to save the Mesocycle.'));
@@ -292,7 +350,7 @@ export function MesocyclesScreen({
 
   const handleCloseWizard = (): void => {
     setWizard(null);
-    setReplaceTarget(null);
+    closeReplaceSheet();
     setSaveError(null);
   };
 
@@ -498,9 +556,22 @@ export function MesocyclesScreen({
           wizard={wizard}
           target={replaceTarget}
           scope={replaceScope}
+          searchQuery={replaceSearchQuery}
+          isCreatingCustom={isCreatingCustom}
+          createCustomError={createCustomError}
           onSelectScope={setReplaceScope}
+          onSearchChange={setReplaceSearchQuery}
           onChooseExercise={handleChooseReplacement}
-          onClose={() => setReplaceTarget(null)}
+          onClose={closeReplaceSheet}
+          onStartCreateCustom={() => {
+            setIsCreatingCustom(true);
+            setCreateCustomError(null);
+          }}
+          onCancelCreateCustom={() => {
+            setIsCreatingCustom(false);
+            setCreateCustomError(null);
+          }}
+          onConfirmCreateCustom={handleConfirmCreateCustom}
         />
       )}
     </View>

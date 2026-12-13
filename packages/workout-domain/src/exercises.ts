@@ -115,14 +115,11 @@ export function filterExercises(
     }
 
     if (normalizedQuery.length > 0) {
-      const matchesName = exercise.name.toLowerCase().includes(normalizedQuery);
-      const matchesPrimary = exercise.primaryMuscleGroup
-        .toLowerCase()
-        .includes(normalizedQuery);
-      const matchesEquipment = exercise.equipmentType
-        .toLowerCase()
-        .includes(normalizedQuery);
-      if (!matchesName && !matchesPrimary && !matchesEquipment) {
+      // Name-only by decision (JEF-40): muscle-scope pills and the Equipment
+      // Profile / Equipment Type filters cover the rest. Case-insensitive
+      // substring so 'bench' finds 'Barbell Bench Press' without exact
+      // spelling.
+      if (!exercise.name.toLowerCase().includes(normalizedQuery)) {
         return false;
       }
     }
