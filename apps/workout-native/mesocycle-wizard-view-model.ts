@@ -433,20 +433,33 @@ export const SLOT_STEP_INLINE_CHOICE_LIMIT = 4;
 /**
  * The replace flow's Exercise list. The engine's exercise choices are the
  * full catalog filtered by the active Equipment Profile — this view only
- * scopes them by Muscle Group (the slot's own group by default). The
- * engine's replace operation accepts any catalog Exercise, so keeping the
- * 'All' scope reachable is what lets a replacement realign the slot's
- * Primary Muscle Group.
+ * scopes them by Muscle Group (the slot's own group by default) and by an
+ * optional name search. Search is a case-insensitive substring on the
+ * Exercise name and composes AND with the muscle scope: it narrows within
+ * the filter selection, never replaces it. Custom Exercises are first-class
+ * — they flow through the same list with no special-casing.
  */
 export function getSlotStepReplaceChoices(
   exerciseChoices: readonly Exercise[],
-  scope: SlotStepReplaceScope
+  scope: SlotStepReplaceScope,
+  searchQuery?: string
 ): readonly Exercise[] {
-  return scope === 'All'
-    ? exerciseChoices
-    : exerciseChoices.filter(
-        (exercise) => exercise.primaryMuscleGroup === scope
-      );
+  const normalizedQuery = searchQuery?.trim().toLowerCase() ?? '';
+  if (scope === 'All' && normalizedQuery.length === 0) {
+    return exerciseChoices;
+  }
+  return exerciseChoices.filter((exercise) => {
+    if (scope !== 'All' && exercise.primaryMuscleGroup !== scope) {
+      return false;
+    }
+    if (
+      normalizedQuery.length > 0 &&
+      !exercise.name.toLowerCase().includes(normalizedQuery)
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 export interface SlotStepReplaceScopeOption {
@@ -464,6 +477,42 @@ export function getSlotStepReplaceScopeOptions(
     label: scope === 'All' ? 'All Muscle Groups' : scope,
     isActive: scope === activeScope,
   }));
+}
+
+export type ReplaceSheetMode = 'browse' | 'create';
+
+/**
+ * Sheet title for the wizard's replace flow. Browse mode mirrors the
+ * slot state (empty → Choose, filled → Replace); create mode always
+ * offers the inline Custom Exercise form.
+ */
+export function getReplaceSheetTitle(
+  targetExerciseName: string | null,
+  mode: ReplaceSheetMode
+): string {
+  if (mode === 'create') {
+    return 'New Custom Exercise';
+  }
+  return targetExerciseName === null ? 'Choose Exercise' : 'Replace Exercise';
+}
+
+/**
+ * No-results copy for the sheet. A dead end always points at creating a
+ * Custom Exercise so filling a slot never requires leaving the wizard.
+ */
+export function getReplaceSheetEmptyMessage(
+  scope: SlotStepReplaceScope,
+  searchQuery?: string
+): string {
+  const trimmedQuery = searchQuery?.trim() ?? '';
+  if (trimmedQuery.length > 0) {
+    return scope === 'All'
+      ? `No matches for "${trimmedQuery}" — try a different search or create a Custom Exercise.`
+      : `No ${scope} matches for "${trimmedQuery}" — try All Muscle Groups or create a Custom Exercise.`;
+  }
+  return scope === 'All'
+    ? 'No Exercises match the active Equipment Profile — create a Custom Exercise.'
+    : `No ${scope} Exercises match the active Equipment Profile — try All Muscle Groups or create a Custom Exercise.`;
 }
 
 /**

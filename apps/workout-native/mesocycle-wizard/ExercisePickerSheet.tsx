@@ -19,6 +19,7 @@ export interface ExercisePickerOption {
   readonly name: string;
   readonly primaryMuscleGroup: string;
   readonly equipmentType: string;
+  readonly isCustom?: boolean;
 }
 
 export interface ExercisePickerScopeOption<TScope extends string = string> {
@@ -43,6 +44,12 @@ export interface ExercisePickerSheetProps<TScope extends string = string> {
    * nothing until search lands.
    */
   readonly searchControl?: React.ReactElement | null;
+  /**
+   * Reserved slot for the JEF-40 inline-creation entry point. The sheet
+   * renders it after the list when provided (both for empty results and
+   * for a full list); the wizard passes its New Custom Exercise button.
+   */
+  readonly footerControl?: React.ReactElement | null;
 }
 
 /**
@@ -62,6 +69,7 @@ export function ExercisePickerSheet<TScope extends string = string>({
   onChooseExercise,
   onClose,
   searchControl = null,
+  footerControl = null,
 }: ExercisePickerSheetProps<TScope>): React.ReactElement {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -118,11 +126,14 @@ export function ExercisePickerSheet<TScope extends string = string>({
                   <Text style={styles.optionName}>{exercise.name}</Text>
                   <Text style={styles.optionDetail}>
                     {exercise.primaryMuscleGroup} • {exercise.equipmentType}
+                    {exercise.isCustom === true ? ' • Custom' : ''}
                   </Text>
                 </Pressable>
               ))
             )}
           </ScrollView>
+
+          {footerControl}
         </View>
       </View>
     </Modal>

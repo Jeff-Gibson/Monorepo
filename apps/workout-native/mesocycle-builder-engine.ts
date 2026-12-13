@@ -314,10 +314,12 @@ export function advanceMesocycleBuilderStep(
 }
 
 export function getMesocycleBuilderExerciseChoices(
-  state: MesocycleBuilderState
+  state: MesocycleBuilderState,
+  searchQuery?: string
 ): readonly Exercise[] {
   return filterExercises(state.exercises, {
     equipmentProfile: state.equipmentProfile ?? undefined,
+    searchQuery,
   });
 }
 
@@ -375,6 +377,24 @@ export function replaceMesocycleBuilderSlotExercise(
       newExerciseId: input.exerciseId,
       exercises: state.exercises,
     }),
+  });
+}
+
+/**
+ * Appends a newly created Custom Exercise to the builder's catalog so the
+ * slot can auto-select it without leaving the wizard. Draft slots, set
+ * counts, and order are untouched — only the Exercise list grows.
+ */
+export function addMesocycleBuilderExercise(
+  state: MesocycleBuilderState,
+  exercise: Exercise
+): MesocycleBuilderState {
+  if (state.exercises.some((candidate) => candidate.id === exercise.id)) {
+    return state;
+  }
+  return assembleMesocycleBuilderState({
+    ...state,
+    exercises: [...state.exercises, exercise],
   });
 }
 
