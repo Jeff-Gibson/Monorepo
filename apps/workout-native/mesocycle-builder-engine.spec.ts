@@ -10,6 +10,7 @@ import {
   updateSetRow,
 } from '@monorepo/workout-domain';
 import {
+  addMesocycleBuilderExercise,
   advanceMesocycleBuilderStep,
   findUnfilledSlots,
   getMesocycleBuilderExerciseChoices,
@@ -612,6 +613,52 @@ describe('mesocycle builder engine', () => {
           direction: 'up',
         })
       ).toBe(slots);
+    });
+
+    it('narrows choices by name search ANDed with the Equipment Profile', () => {
+      const dumbbellsAndCables = createDefaultEquipmentProfile({
+        availableEquipmentTypes: ['Dumbbell', 'Cable'],
+      });
+      const slots = makeSlotsState(dumbbellsAndCables);
+
+      const bench = getMesocycleBuilderExerciseChoices(slots, 'bench');
+      expect(bench.length).toBeGreaterThan(0);
+      for (const exercise of bench) {
+        expect(exercise.name.toLowerCase()).toContain('bench');
+        expect(dumbbellsAndCables.availableEquipmentTypes).toContain(
+          exercise.equipmentType
+        );
+      }
+      expect(bench.map((ex) => ex.name)).toContain(
+        'Incline Dumbbell Bench Press'
+      );
+      // Barbell Bench Press matches the name but not the profile.
+      expect(bench.map((ex) => ex.name)).not.toContain('Barbell Bench Press');
+
+      // Case-insensitive and trimmed.
+      expect(
+        getMesocycleBuilderExerciseChoices(slots, '  BENCH  ').map(
+          (ex) => ex.id
+        )
+      ).toEqual(bench.map((ex) => ex.id));
+    });
+
+    it('appends a Custom Exercise to the catalog without touching slots', () => {
+      const slots = makeSlotsState();
+      const custom = createCustomExercise({
+        name: 'My Custom Bench Special',
+        primaryMuscleGroup: 'Chest',
+        equipmentType: 'Dumbbell',
+        minLoadIncrement: 2.5,
+      });
+
+      const withCustom = addMesocycleBuilderExercise(slots, custom);
+      expect(withCustom.exercises.map((ex) => ex.id)).toContain(custom.id);
+      expect(withCustom.draftWorkouts).toBe(slots.draftWorkouts);
+      expect(getMesocycleBuilderExerciseChoices(withCustom)).toContain(custom);
+
+      // Idempotent on the same id.
+      expect(addMesocycleBuilderExercise(withCustom, custom)).toBe(withCustom);
     });
   });
 
