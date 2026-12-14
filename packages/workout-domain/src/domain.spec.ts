@@ -3807,4 +3807,78 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
     expect(today?.microcycle.weekNumber).toBe(2);
     expect(today?.slots[0].setCount).toBe(3);
   });
+
+  it('ignores blank completes: only completed sets with weight/reps carry into next week', () => {
+    const priorities = getDefaultMusclePriorities('Maintain');
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'JEF-41 Blank Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j41-b1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j41-b2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: SEEDED_EXERCISES.find(
+                (e) => e.name === 'High Bar Back Squat'
+              )!.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-04T08:00:00.000Z',
+    });
+
+    const w1d1 = meso.microcycles[0].workouts[0];
+    const slotW1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
+    for (let i = 0; i < 2; i++) {
+      meso = logSetRow(meso, slotW1.setRows[i].id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    // Blank complete: completed true but no weight/reps — must not inflate baseline
+    meso = updateSetRow(
+      meso,
+      slotW1.setRows[2].id,
+      { loggedLoad: null, loggedReps: null, completed: true },
+      '2026-12-04T08:10:00.000Z'
+    );
+
+    const updated = meso.microcycles[0].workouts[0].exerciseSlots[0];
+    const forecast = previewNextWeekAutoregulation(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updated.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecast?.nextSetCount).toBe(2);
+  });
 });

@@ -2667,10 +2667,13 @@ export function previewNextWeekAutoregulation(
     .sort((a, b) => a.setNumber - b.setNumber);
   const currentSetCount = Math.max(1, activeRows.length);
 
-  // JEF-41: Week N+1 prescribes per Exercise Slot the sets actually completed
-  // in Week N, replacing the static frozen count. Missed/unstarted (zero
-  // completed) keeps the prior prescription. Clamped to at least one set.
-  const completedSetCount = activeRows.filter((sr) => sr.completed).length;
+  // JEF-41 + grilling Q1: Week N+1 prescribes per Exercise Slot the sets actually
+  // completed in Week N (completed with weight/reps; 0 load counts), replacing
+  // the static frozen count. Missed/unstarted (zero logged) keeps the prior
+  // prescription. Clamped to at least one set.
+  const completedSetCount = activeRows.filter(
+    (sr) => sr.completed && sr.loggedLoad !== null && sr.loggedReps !== null
+  ).length;
   const hasLoggedTraining = completedSetCount > 0;
   const loggedBaselineSetCount = Math.max(1, completedSetCount);
   const baselineSetCount = hasLoggedTraining
