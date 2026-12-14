@@ -203,19 +203,19 @@ function DaySlotsPane({
 
     return (
       <ScaleDecorator>
-        <View style={[styles.cardRow, isActive && styles.cardRowActive]}>
-          <Pressable
-            style={[styles.grip, isActive && styles.gripActive]}
-            onLongPress={drag}
-            delayLongPress={300}
-            disabled={isActive}
-            accessibilityLabel={`Drag ${dragLabel} to reorder`}
-            accessibilityHint="Touch and hold, then drag up or down to reorder this Exercise"
-          >
+        <Pressable
+          style={[styles.cardRow, isActive && styles.cardRowActive]}
+          onLongPress={drag}
+          delayLongPress={300}
+          disabled={isActive}
+          accessibilityLabel={`Drag ${dragLabel} to reorder`}
+          accessibilityHint="Touch and hold, then drag up or down to reorder this Exercise"
+        >
+          <View style={[styles.grip, isActive && styles.gripActive]}>
             <Text style={styles.gripText}>⠿</Text>
-          </Pressable>
+          </View>
           <View style={styles.cardBody}>{cardBody}</View>
-        </View>
+        </Pressable>
       </ScaleDecorator>
     );
   };
@@ -339,7 +339,7 @@ export function SlotsStep({
 
       <Text style={styles.dayTitleStrip}>{dayNav.title}</Text>
       <Text style={styles.dragHint}>
-        Touch and hold ⠿ on any Exercise, then drag to reorder
+        Touch and hold any Exercise, then drag to reorder
       </Text>
 
       <ScrollView
