@@ -33,7 +33,7 @@ import {
   addMesocycleBuilderExerciseSlot,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
-  moveMesocycleBuilderExerciseSlot,
+  reorderMesocycleBuilderExerciseSlots,
   saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
@@ -248,17 +248,20 @@ export function MesocyclesScreen({
     setWizard(removeMesocycleBuilderExerciseSlot(wizard, slotRef));
   };
 
-  const handleMoveSlot = (
-    slotRef: MesocycleBuilderSlotRef,
-    direction: 'up' | 'down'
+  const handleReorderSlots = (
+    dayNumber: number,
+    orderedSlotIds: readonly string[]
   ): void => {
     if (wizard === null) {
       return;
     }
-    // Reorder-in-place: the engine swaps the slot with its neighbour and
-    // reassigns contiguous orderIndex; nothing else on the slot changes.
+    // Drag-drop commit: the engine reorders the day's slots to the dropped
+    // order and reassigns contiguous orderIndex; nothing else changes.
     setWizard(
-      moveMesocycleBuilderExerciseSlot(wizard, { ...slotRef, direction })
+      reorderMesocycleBuilderExerciseSlots(wizard, {
+        dayNumber,
+        orderedSlotIds,
+      })
     );
   };
 
@@ -479,7 +482,7 @@ export function MesocyclesScreen({
         onSelectDay={goToSlotsDay}
         onPagerSettle={handleSlotsPagerSettle}
         onRemoveSlot={handleRemoveSlot}
-        onMoveSlot={handleMoveSlot}
+        onReorderSlots={handleReorderSlots}
         onApplySlotExercise={applySlotExercise}
         onOpenReplaceSheet={openReplaceSheet}
         onOpenAddSheet={openAddSheet}

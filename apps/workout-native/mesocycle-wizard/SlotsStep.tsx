@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -8,6 +9,10 @@ import {
   Text,
   View,
 } from 'react-native';
+import DraggableFlatList, {
+  RenderItemParams,
+  ScaleDecorator,
+} from 'react-native-draggable-flatlist';
 import {
   getMesocycleBuilderExerciseChoices,
   MesocycleBuilderSlotRef,
@@ -36,9 +41,10 @@ interface SlotsStepProps {
     event: NativeSyntheticEvent<NativeScrollEvent>
   ) => void;
   readonly onRemoveSlot: (slotRef: MesocycleBuilderSlotRef) => void;
-  readonly onMoveSlot: (
-    slotRef: MesocycleBuilderSlotRef,
-    direction: 'up' | 'down'
+  /** Full-order commit after a drag drop — the engine reassigns orderIndex. */
+  readonly onReorderSlots: (
+    dayNumber: number,
+    orderedSlotIds: readonly string[]
   ) => void;
   readonly onApplySlotExercise: (
     slotRef: MesocycleBuilderSlotRef,
@@ -73,81 +79,62 @@ function AddExerciseButton({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Long-press-to-drag slot list (one per day pane).
+// ---------------------------------------------------------------------------
+
+interface DaySlotsPaneProps {
+  readonly dayNumber: number;
+  readonly cards: readonly SlotStepSlotCard[];
+  /** False while any pane is dragging — freezes the horizontal pager. */
+  readonly scrollEnabled: boolean;
+  readonly onDraggingChange: (isDragging: boolean) => void;
+  readonly onReorderSlots: (
+    dayNumber: number,
+    orderedSlotIds: readonly string[]
+  ) => void;
+  readonly onRemoveSlot: (slotRef: MesocycleBuilderSlotRef) => void;
+  readonly onApplySlotExercise: (
+    slotRef: MesocycleBuilderSlotRef,
+    exerciseId: string
+  ) => void;
+  readonly onOpenReplaceSheet: (target: ReplaceTargetSlot) => void;
+  readonly onOpenAddSheet: (dayNumber: number) => void;
+  readonly exerciseChoices: ReturnType<
+    typeof getMesocycleBuilderExerciseChoices
+  >;
+}
+
 /**
- * Step 3 — day-by-day Exercise Slots. Day pills / prev-next arrows /
- * horizontal paging all drive one activeDayNumber; every pane renders
- * its own slot cards. All slot operations run through the engine.
+ * One day's reorderable slot list. Dragging starts with a 300ms hold on
+ * the ⠿ grip (which calls the list's `drag()` activator); every other
+ * touch — Remove, Replace, Add, vertical scroll — behaves as before.
+ * Fully native interactions via Reanimated + Gesture Handler, with
+ * autoscroll near the list edges. Drop commits the visible order through
+ * the engine's reorder operation: position only, set counts untouched.
  */
-export function SlotsStep({
-  wizard,
-  activeDayNumber,
-  paneWidth,
-  pagerRef,
-  onSelectDay,
-  onPagerSettle,
+function DaySlotsPane({
+  dayNumber,
+  cards,
+  scrollEnabled,
+  onDraggingChange,
+  onReorderSlots,
   onRemoveSlot,
-  onMoveSlot,
   onApplySlotExercise,
   onOpenReplaceSheet,
   onOpenAddSheet,
-}: SlotsStepProps): React.ReactElement {
-  const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
-  const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
-
-  const renderMoveControls = (
-    slotRef: MesocycleBuilderSlotRef,
-    moveLabel: string,
-    canMoveUp: boolean,
-    canMoveDown: boolean
-  ): React.ReactElement => (
-    <View style={styles.moveRow}>
-      <Pressable
-        style={[styles.moveButton, !canMoveUp && styles.moveButtonDisabled]}
-        disabled={!canMoveUp}
-        onPress={() => onMoveSlot(slotRef, 'up')}
-        accessibilityLabel={`Move ${moveLabel} up`}
-        accessibilityHint="Reorders this Exercise one position earlier in the day"
-      >
-        <Text
-          style={[
-            styles.moveButtonText,
-            !canMoveUp && styles.moveButtonTextDisabled,
-          ]}
-        >
-          ↑ Up
-        </Text>
-      </Pressable>
-      <Pressable
-        style={[styles.moveButton, !canMoveDown && styles.moveButtonDisabled]}
-        disabled={!canMoveDown}
-        onPress={() => onMoveSlot(slotRef, 'down')}
-        accessibilityLabel={`Move ${moveLabel} down`}
-        accessibilityHint="Reorders this Exercise one position later in the day"
-      >
-        <Text
-          style={[
-            styles.moveButtonText,
-            !canMoveDown && styles.moveButtonTextDisabled,
-          ]}
-        >
-          ↓ Down
-        </Text>
-      </Pressable>
-    </View>
-  );
-
-  const renderSlotCard = (
-    dayNumber: number,
-    card: SlotStepSlotCard,
-    cardIndex: number,
-    cardCount: number
-  ): React.ReactElement => {
+  exerciseChoices,
+}: DaySlotsPaneProps): React.ReactElement {
+  const renderItem = ({
+    item: card,
+    drag,
+    isActive,
+  }: RenderItemParams<SlotStepSlotCard>): React.ReactElement => {
     const slotRef: MesocycleBuilderSlotRef = {
       dayNumber,
       slotId: card.slotId,
     };
-    const canMoveUp = cardIndex > 0;
-    const canMoveDown = cardIndex < cardCount - 1;
+    const dragLabel = card.exerciseName ?? `${card.muscleGroup} slot`;
     const openSheet = (): void => {
       onOpenReplaceSheet({
         ...slotRef,
@@ -157,35 +144,18 @@ export function SlotsStep({
       });
     };
 
-    if (card.isEmpty) {
-      // Empty slots offer the same filtered choices as replacements:
-      // quick-pick chips scoped to the slot's Muscle Group, plus the
-      // sheet for the full Equipment Profile-filtered catalog.
-      const scopedChoices = getSlotStepReplaceChoices(
-        exerciseChoices,
-        card.muscleGroup
-      );
-      const inlineChoices = scopedChoices.slice(
-        0,
-        SLOT_STEP_INLINE_CHOICE_LIMIT
-      );
-      const remainingCount = scopedChoices.length - inlineChoices.length;
-
-      return (
-        <View key={card.slotId} style={[styles.slotCard, styles.slotCardEmpty]}>
-          <Text style={styles.slotMuscle}>{card.muscleGroup} — Empty Slot</Text>
-          <Text style={styles.slotEquip}>{card.setCountsLabel}</Text>
-          {renderMoveControls(
-            slotRef,
-            `empty ${card.muscleGroup} slot`,
-            canMoveUp,
-            canMoveDown
-          )}
-          <View style={styles.replaceChips}>
-            {inlineChoices.map((exercise) => (
+    const cardBody = card.isEmpty ? (
+      <View style={[styles.slotCard, styles.slotCardEmpty]}>
+        <Text style={styles.slotMuscle}>{card.muscleGroup} — Empty Slot</Text>
+        <Text style={styles.slotEquip}>{card.setCountsLabel}</Text>
+        <View style={styles.replaceChips}>
+          {getSlotStepReplaceChoices(exerciseChoices, card.muscleGroup)
+            .slice(0, SLOT_STEP_INLINE_CHOICE_LIMIT)
+            .map((exercise) => (
               <Pressable
                 key={exercise.id}
                 style={styles.replaceChip}
+                disabled={isActive}
                 onPress={() => onApplySlotExercise(slotRef, exercise.id)}
               >
                 <Text style={styles.replaceChipText}>
@@ -193,20 +163,17 @@ export function SlotsStep({
                 </Text>
               </Pressable>
             ))}
-            <Pressable style={styles.replaceChip} onPress={openSheet}>
-              <Text style={styles.replaceChipText}>
-                {remainingCount > 0
-                  ? `+ ${remainingCount} more…`
-                  : 'More Exercises…'}
-              </Text>
-            </Pressable>
-          </View>
+          <Pressable
+            style={styles.replaceChip}
+            disabled={isActive}
+            onPress={openSheet}
+          >
+            <Text style={styles.replaceChipText}>More Exercises…</Text>
+          </Pressable>
         </View>
-      );
-    }
-
-    return (
-      <View key={card.slotId} style={styles.slotCard}>
+      </View>
+    ) : (
+      <View style={styles.slotCard}>
         <View style={styles.slotTop}>
           <View style={styles.slotHeading}>
             <Text style={styles.slotMuscle}>{card.muscleGroup}</Text>
@@ -214,6 +181,7 @@ export function SlotsStep({
           </View>
           <Pressable
             style={styles.removeButton}
+            disabled={isActive}
             onPress={() => onRemoveSlot(slotRef)}
             accessibilityLabel="Remove Exercise"
           >
@@ -223,18 +191,101 @@ export function SlotsStep({
         <Text style={styles.slotEquip}>
           {card.equipmentType} • {card.setCountsLabel}
         </Text>
-        {renderMoveControls(
-          slotRef,
-          card.exerciseName ?? card.muscleGroup,
-          canMoveUp,
-          canMoveDown
-        )}
-        <Pressable style={styles.replaceChip} onPress={openSheet}>
+        <Pressable
+          style={styles.replaceChip}
+          disabled={isActive}
+          onPress={openSheet}
+        >
           <Text style={styles.replaceChipText}>Replace Exercise</Text>
         </Pressable>
       </View>
     );
+
+    return (
+      <ScaleDecorator>
+        <View style={[styles.cardRow, isActive && styles.cardRowActive]}>
+          <Pressable
+            style={[styles.grip, isActive && styles.gripActive]}
+            onLongPress={drag}
+            delayLongPress={300}
+            disabled={isActive}
+            accessibilityLabel={`Drag ${dragLabel} to reorder`}
+            accessibilityHint="Touch and hold, then drag up or down to reorder this Exercise"
+          >
+            <Text style={styles.gripText}>⠿</Text>
+          </Pressable>
+          <View style={styles.cardBody}>{cardBody}</View>
+        </View>
+      </ScaleDecorator>
+    );
   };
+
+  return (
+    <DraggableFlatList
+      data={[...cards]}
+      keyExtractor={(card) => card.slotId}
+      renderItem={renderItem}
+      scrollEnabled={scrollEnabled}
+      contentContainerStyle={styles.dayPaneBody}
+      ListEmptyComponent={
+        <View style={styles.dayEmptyCard}>
+          <Text style={styles.dayEmptyText}>
+            Every Exercise Slot was removed from this Workout.
+          </Text>
+          <AddExerciseButton
+            dayNumber={dayNumber}
+            onPress={() => onOpenAddSheet(dayNumber)}
+          />
+        </View>
+      }
+      ListFooterComponent={
+        cards.length > 0 ? (
+          <AddExerciseButton
+            dayNumber={dayNumber}
+            onPress={() => onOpenAddSheet(dayNumber)}
+          />
+        ) : undefined
+      }
+      onDragBegin={() => onDraggingChange(true)}
+      onDragEnd={({ data }) => {
+        onDraggingChange(false);
+        const orderedSlotIds = data.map((card) => card.slotId);
+        const isUnchanged =
+          orderedSlotIds.length === cards.length &&
+          orderedSlotIds.every(
+            (slotId, index) => slotId === cards[index]?.slotId
+          );
+        if (!isUnchanged) {
+          onReorderSlots(dayNumber, orderedSlotIds);
+        }
+      }}
+      onRelease={() => onDraggingChange(false)}
+    />
+  );
+}
+
+/**
+ * Step 3 — day-by-day Exercise Slots. Day pills / prev-next arrows /
+ * horizontal paging all drive one activeDayNumber; every pane renders its
+ * own long-press-to-drag slot list. All slot operations run through the
+ * engine.
+ */
+export function SlotsStep({
+  wizard,
+  activeDayNumber,
+  paneWidth,
+  pagerRef,
+  onSelectDay,
+  onPagerSettle,
+  onRemoveSlot,
+  onReorderSlots,
+  onApplySlotExercise,
+  onOpenReplaceSheet,
+  onOpenAddSheet,
+}: SlotsStepProps): React.ReactElement {
+  const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
+  const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
+  const [isDragging, setIsDragging] = useState(false);
 
   return (
     <View style={styles.slotsStep}>
@@ -287,6 +338,9 @@ export function SlotsStep({
       </View>
 
       <Text style={styles.dayTitleStrip}>{dayNav.title}</Text>
+      <Text style={styles.dragHint}>
+        Touch and hold ⠿ on any Exercise, then drag to reorder
+      </Text>
 
       <ScrollView
         ref={pagerRef}
@@ -294,6 +348,7 @@ export function SlotsStep({
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
+        scrollEnabled={!isDragging}
         onMomentumScrollEnd={onPagerSettle}
       >
         {wizard.draftWorkouts.map((day) => (
@@ -301,33 +356,22 @@ export function SlotsStep({
             key={day.dayNumber}
             style={[styles.dayPane, { width: paneWidth }]}
           >
-            <ScrollView contentContainerStyle={styles.dayPaneBody}>
-              {day.slots.length === 0 ? (
-                <View style={styles.dayEmptyCard}>
-                  <Text style={styles.dayEmptyText}>
-                    Every Exercise Slot was removed from this Workout.
-                  </Text>
-                  <AddExerciseButton
-                    dayNumber={day.dayNumber}
-                    onPress={() => onOpenAddSheet(day.dayNumber)}
-                  />
-                </View>
-              ) : (
-                <>
-                  {getSlotStepSlotCards(
-                    wizard.draftWorkouts,
-                    day.dayNumber,
-                    wizard.exercises
-                  ).map((card, cardIndex, cards) =>
-                    renderSlotCard(day.dayNumber, card, cardIndex, cards.length)
-                  )}
-                  <AddExerciseButton
-                    dayNumber={day.dayNumber}
-                    onPress={() => onOpenAddSheet(day.dayNumber)}
-                  />
-                </>
+            <DaySlotsPane
+              dayNumber={day.dayNumber}
+              cards={getSlotStepSlotCards(
+                wizard.draftWorkouts,
+                day.dayNumber,
+                wizard.exercises
               )}
-            </ScrollView>
+              scrollEnabled={!isDragging}
+              onDraggingChange={setIsDragging}
+              onReorderSlots={onReorderSlots}
+              onRemoveSlot={onRemoveSlot}
+              onApplySlotExercise={onApplySlotExercise}
+              onOpenReplaceSheet={onOpenReplaceSheet}
+              onOpenAddSheet={onOpenAddSheet}
+              exerciseChoices={exerciseChoices}
+            />
           </View>
         ))}
       </ScrollView>
@@ -388,6 +432,13 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 2,
   },
+  dragHint: {
+    color: PALETTE.muted,
+    fontSize: 11,
+    textAlign: 'center',
+    paddingHorizontal: 18,
+    paddingBottom: 2,
+  },
   slotsPager: {
     flex: 1,
   },
@@ -414,6 +465,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  cardRowActive: {
+    opacity: 0.92,
+  },
+  grip: {
+    width: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignSelf: 'stretch',
+  },
+  gripActive: {
+    backgroundColor: PALETTE.limeSoft,
+    borderColor: PALETTE.lime,
+  },
+  gripText: {
+    color: PALETTE.muted,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  cardBody: {
+    flex: 1,
   },
   slotCard: {
     backgroundColor: PALETTE.panel,
@@ -492,33 +573,6 @@ const styles = StyleSheet.create({
     color: PALETTE.text,
     fontSize: 12,
     fontWeight: '700',
-  },
-  moveRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  moveButton: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: PALETTE.chipFill,
-    borderColor: PALETTE.chipLine,
-    borderWidth: 1,
-    borderRadius: 10,
-  },
-  moveButtonDisabled: {
-    opacity: 0.45,
-  },
-  moveButtonText: {
-    color: PALETTE.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  moveButtonTextDisabled: {
-    color: PALETTE.muted,
   },
   addButton: {
     minHeight: 44,
