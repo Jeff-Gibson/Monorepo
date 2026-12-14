@@ -399,45 +399,6 @@ export function reorderMesocycleBuilderExerciseSlots(
   });
 }
 
-export interface MoveMesocycleBuilderExerciseSlotInput extends MesocycleBuilderSlotRef {
-  readonly direction: 'up' | 'down';
-}
-
-export function moveMesocycleBuilderExerciseSlot(
-  state: MesocycleBuilderState,
-  input: MoveMesocycleBuilderExerciseSlotInput
-): MesocycleBuilderState {
-  const targetDay = state.draftWorkouts.find(
-    (day) => day.dayNumber === input.dayNumber
-  );
-  if (!targetDay) {
-    return state;
-  }
-
-  const currentIds = targetDay.slots.map((slot) => slot.id);
-  const fromIndex = currentIds.indexOf(input.slotId);
-  if (fromIndex === -1) {
-    return state;
-  }
-
-  const toIndex = input.direction === 'up' ? fromIndex - 1 : fromIndex + 1;
-  if (toIndex < 0 || toIndex >= currentIds.length) {
-    return state;
-  }
-
-  const orderedSlotIds = [...currentIds];
-  const [movedId] = orderedSlotIds.splice(fromIndex, 1);
-  if (movedId === undefined) {
-    return state;
-  }
-  orderedSlotIds.splice(toIndex, 0, movedId);
-
-  return reorderMesocycleBuilderExerciseSlots(state, {
-    dayNumber: input.dayNumber,
-    orderedSlotIds,
-  });
-}
-
 /**
  * Appends a newly created Custom Exercise to the builder's catalog so the
  * slot can auto-select it without leaving the wizard. Draft slots, set

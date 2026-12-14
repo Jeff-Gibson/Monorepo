@@ -18,7 +18,6 @@ import {
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   reorderMesocycleBuilderExerciseSlots,
-  moveMesocycleBuilderExerciseSlot,
   saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
@@ -551,68 +550,6 @@ describe('mesocycle builder engine', () => {
       // Other days keep their object identity; Save stays gated open.
       expect(reordered.draftWorkouts[1]).toBe(slots.draftWorkouts[1]);
       expect(reordered.canSave).toBe(true);
-    });
-
-    it('moves one slot up or down with the neighbour swap and clamps at the ends', () => {
-      const slots = makeSlotsState();
-      const dayOne = slots.draftWorkouts[0];
-      expect(dayOne.slots.length).toBeGreaterThan(2);
-      const [first, second, third] = dayOne.slots;
-      if (!first || !second || !third) {
-        throw new Error('fixture setup failed: day one needs 3 slots');
-      }
-
-      // Move the middle slot up: it swaps with the head
-      const movedUp = moveMesocycleBuilderExerciseSlot(slots, {
-        dayNumber: dayOne.dayNumber,
-        slotId: second.id,
-        direction: 'up',
-      });
-      expect(movedUp.draftWorkouts[0].slots.map((s) => s.id)).toEqual([
-        second.id,
-        first.id,
-        ...dayOne.slots.slice(2).map((s) => s.id),
-      ]);
-      expect(movedUp.draftWorkouts[0].slots.map((s) => s.orderIndex)).toEqual(
-        movedUp.draftWorkouts[0].slots.map((_, index) => index + 1)
-      );
-
-      // Move the head down restores the original arrangement
-      const movedDown = moveMesocycleBuilderExerciseSlot(movedUp, {
-        dayNumber: dayOne.dayNumber,
-        slotId: second.id,
-        direction: 'down',
-      });
-      expect(movedDown.draftWorkouts[0].slots.map((s) => s.id)).toEqual(
-        dayOne.slots.map((s) => s.id)
-      );
-
-      // Clamped ends and unknown slots leave the state untouched
-      expect(
-        moveMesocycleBuilderExerciseSlot(slots, {
-          dayNumber: dayOne.dayNumber,
-          slotId: first.id,
-          direction: 'up',
-        })
-      ).toBe(slots);
-      const last = dayOne.slots[dayOne.slots.length - 1];
-      if (!last) {
-        throw new Error('fixture setup failed: day one tail missing');
-      }
-      expect(
-        moveMesocycleBuilderExerciseSlot(slots, {
-          dayNumber: dayOne.dayNumber,
-          slotId: last.id,
-          direction: 'down',
-        })
-      ).toBe(slots);
-      expect(
-        moveMesocycleBuilderExerciseSlot(slots, {
-          dayNumber: dayOne.dayNumber,
-          slotId: 'does-not-exist',
-          direction: 'up',
-        })
-      ).toBe(slots);
     });
 
     it('narrows choices by name search ANDed with the Equipment Profile', () => {
