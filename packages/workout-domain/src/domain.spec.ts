@@ -3489,3 +3489,322 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     );
   });
 });
+
+describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next week', () => {
+  it('mirrors Add Set additions: logging four sets yields a four-set prescription next week, and fewer completed sets are mirrored per Exercise Slot per day', () => {
+    const priorities = getDefaultMusclePriorities('Maintain');
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'JEF-41 Carry Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j41-s1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j41-s2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-01T08:00:00.000Z',
+    });
+
+    const w1d1 = meso.microcycles[0].workouts[0];
+    const slotId = meso.microcycles[0].workouts[0].exerciseSlots[0].id;
+    for (const sr of meso.microcycles[0].workouts[0].exerciseSlots[0].setRows) {
+      meso = logSetRow(meso, sr.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    meso = addSetRowToSlot(meso, slotId);
+    const addedId =
+      meso.microcycles[0].workouts[0].exerciseSlots[0].setRows.find(
+        (r) => r.deletedAt === null && !r.completed
+      )!.id;
+    meso = logSetRow(meso, addedId, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+
+    const updatedD1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
+    expect(
+      updatedD1.setRows.filter((r) => r.deletedAt === null && r.completed)
+        .length
+    ).toBe(4);
+
+    const forecastD1 = previewNextWeekAutoregulation(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updatedD1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecastD1?.setDelta).toBe(0);
+    expect(forecastD1?.nextSetCount).toBe(4);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updatedD1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(4);
+    expect(
+      meso.microcycles[1].workouts[1].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(3);
+
+    const w1d2 = meso.microcycles[0].workouts[1];
+    const slotD2 = meso.microcycles[0].workouts[1].exerciseSlots[0];
+    for (let i = 0; i < 2; i++) {
+      meso = logSetRow(meso, slotD2.setRows[i].id, {
+        loggedLoad: 225,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    const updatedD2 = meso.microcycles[0].workouts[1].exerciseSlots[0];
+    const forecastD2 = previewNextWeekAutoregulation(meso, {
+      workoutId: w1d2.id,
+      exerciseSlotId: updatedD2.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecastD2?.nextSetCount).toBe(2);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: w1d2.id,
+      exerciseSlotId: updatedD2.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(
+      meso.microcycles[1].workouts[1].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(2);
+  });
+
+  it('keeps the prior prescription when a Workout is missed or unstarted (zero completed sets)', () => {
+    const priorities = getDefaultMusclePriorities('Maintain');
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'JEF-41 Missed Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j41-m1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j41-m2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: SEEDED_EXERCISES.find(
+                (e) => e.name === 'High Bar Back Squat'
+              )!.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-02T08:00:00.000Z',
+    });
+
+    const w1d1 = meso.microcycles[0].workouts[0];
+    const slotW1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
+
+    const forecast = previewNextWeekAutoregulation(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: slotW1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecast?.setDelta).toBe(0);
+    expect(forecast?.nextSetCount).toBe(3);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: slotW1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(3);
+  });
+
+  it('applies biofeedback deltas on top of the logged baseline and derives the Deload count from the current prescription', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Grow',
+    });
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+
+    let meso = createMaterializedMesocycle({
+      name: 'JEF-41 Delta Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j41-d1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 4,
+              deloadSetCount: 2,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j41-d2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: SEEDED_EXERCISES.find(
+                (e) => e.name === 'High Bar Back Squat'
+              )!.id,
+              week1SetCount: 2,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-03T08:00:00.000Z',
+    });
+
+    const w1d1 = meso.microcycles[0].workouts[0];
+    const slotW1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
+    for (let i = 0; i < 2; i++) {
+      meso = logSetRow(meso, slotW1.setRows[i].id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    const updatedW1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
+    const forecastW2 = previewNextWeekAutoregulation(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updatedW1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecastW2?.setDelta).toBe(1);
+    expect(forecastW2?.nextSetCount).toBe(3);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updatedW1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(3);
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows[0].prescription
+    ).toEqual({ targetRir: 2, targetLoad: 205, targetReps: 8 });
+
+    const w3d1 = meso.microcycles[2].workouts[0];
+    const slotW3 = meso.microcycles[2].workouts[0].exerciseSlots[0];
+    for (let i = 0; i < 2; i++) {
+      meso = logSetRow(meso, slotW3.setRows[i].id, {
+        loggedLoad: 205,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    const updatedW3 = meso.microcycles[2].workouts[0].exerciseSlots[0];
+    const forecastDeload = previewNextWeekAutoregulation(meso, {
+      workoutId: w3d1.id,
+      exerciseSlotId: updatedW3.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(forecastDeload?.isNextWeekDeload).toBe(true);
+    expect(forecastDeload?.nextSetCount).toBe(1);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: w3d1.id,
+      exerciseSlotId: updatedW3.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    expect(
+      meso.microcycles[3].workouts[0].exerciseSlots[0].setRows.filter(
+        (r) => r.deletedAt === null
+      ).length
+    ).toBe(1);
+
+    meso = finishWorkout(meso, meso.microcycles[0].workouts[0].id);
+    meso = finishWorkout(meso, meso.microcycles[0].workouts[1].id);
+    const today = getTodayWorkoutContext(meso, SEEDED_EXERCISES);
+    expect(today?.microcycle.weekNumber).toBe(2);
+    expect(today?.slots[0].setCount).toBe(3);
+  });
+});

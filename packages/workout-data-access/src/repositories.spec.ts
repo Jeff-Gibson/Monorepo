@@ -737,6 +737,130 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     });
   });
 
+  it('persists JEF-41 logged-set carry-forward: completed sets per Exercise Slot per week round-trip and Week W+1 mirrors logged baseline in SQLite', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const mesoRepo = new SqliteMesocycleRepository(db);
+
+    const priorities = getDefaultMusclePriorities('Maintain');
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+
+    const initial = createMaterializedMesocycle({
+      name: 'JEF-41 SQLite Carry',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: priorities,
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j41-sql-1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j41-sql-2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-05T08:00:00.000Z',
+    });
+
+    await mesoRepo.save(initial);
+    const w1d1 = initial.microcycles[0].workouts[0];
+
+    // Log 3 scheduled + 1 Add Set = 4 completed on Day 1
+    const slotW1 = (await mesoRepo.findById(initial.id))!.microcycles[0]
+      .workouts[0].exerciseSlots[0];
+    for (const sr of slotW1.setRows) {
+      await mesoRepo.saveSetRow(initial.id, sr.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    const afterAdd = await mesoRepo.addSetRow(initial.id, slotW1.id);
+    const addedRow =
+      afterAdd.microcycles[0].workouts[0].exerciseSlots[0].setRows.find(
+        (r) => !r.completed
+      )!;
+    await mesoRepo.saveSetRow(initial.id, addedRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+
+    // Day 2: cut short — 2 of 3 completed
+    const slotD2 = (await mesoRepo.findById(initial.id))!.microcycles[0]
+      .workouts[1].exerciseSlots[0];
+    for (let i = 0; i < 2; i++) {
+      await mesoRepo.saveSetRow(initial.id, slotD2.setRows[i].id, {
+        loggedLoad: 225,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+
+    // Completed sets readable per slot per week through the repository seam
+    const reloadedW1 = (await mesoRepo.findById(initial.id))!;
+    const completedD1 =
+      reloadedW1.microcycles[0].workouts[0].exerciseSlots[0].setRows.filter(
+        (r) => r.completed
+      ).length;
+    const completedD2 =
+      reloadedW1.microcycles[0].workouts[1].exerciseSlots[0].setRows.filter(
+        (r) => r.completed
+      ).length;
+    expect(completedD1).toBe(4);
+    expect(completedD2).toBe(2);
+
+    // Submit biofeedback: Week 2 mirrors logged baselines
+    const updatedD1 = reloadedW1.microcycles[0].workouts[0].exerciseSlots[0];
+    const updatedD2 = reloadedW1.microcycles[0].workouts[1].exerciseSlots[0];
+    await mesoRepo.savePostExerciseBiofeedback(initial.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: updatedD1.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    const w1d2 = reloadedW1.microcycles[0].workouts[1];
+    await mesoRepo.savePostExerciseBiofeedback(initial.id, {
+      workoutId: w1d2.id,
+      exerciseSlotId: updatedD2.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+
+    const final = (await mesoRepo.findById(initial.id))!;
+    expect(
+      final.microcycles[1].workouts[0].exerciseSlots[0].setRows.length
+    ).toBe(4);
+    expect(
+      final.microcycles[1].workouts[1].exerciseSlots[0].setRows.length
+    ).toBe(2);
+  });
+
   it('aggregates direct-set Volume Landmarks (1:1 PrimaryMuscleGroup, 0 SecondaryMuscleGroup), e1RM progression, Biofeedback trends, and rolls over a Mesocycle in SQLite carrying forward most recent non-deload working weights into Week 1 Prescriptions while ignoring Deload reductions', async () => {
     const db = await createSqliteWorkoutDatabase(':memory:');
     const mesoRepo1 = new SqliteMesocycleRepository(db);

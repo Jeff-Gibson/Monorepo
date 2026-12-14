@@ -2667,6 +2667,16 @@ export function previewNextWeekAutoregulation(
     .sort((a, b) => a.setNumber - b.setNumber);
   const currentSetCount = Math.max(1, activeRows.length);
 
+  // JEF-41: Week N+1 prescribes per Exercise Slot the sets actually completed
+  // in Week N, replacing the static frozen count. Missed/unstarted (zero
+  // completed) keeps the prior prescription. Clamped to at least one set.
+  const completedSetCount = activeRows.filter((sr) => sr.completed).length;
+  const hasLoggedTraining = completedSetCount > 0;
+  const loggedBaselineSetCount = Math.max(1, completedSetCount);
+  const baselineSetCount = hasLoggedTraining
+    ? loggedBaselineSetCount
+    : currentSetCount;
+
   const completedRows = activeRows.filter(
     (sr) => sr.completed && sr.loggedLoad !== null && sr.loggedReps !== null
   );
@@ -2720,18 +2730,20 @@ export function previewNextWeekAutoregulation(
 
   const setDelta: VolumeSetDelta = isNextWeekDeload
     ? 0
-    : calculateVolumeSetDelta({
-        musclePriority,
-        soreness,
-        jointPain: input.biofeedback.jointPain,
-        pump: input.biofeedback.pump,
-        workload: input.biofeedback.workload,
-        targetRepsAchieved,
-      });
+    : !hasLoggedTraining
+      ? 0
+      : calculateVolumeSetDelta({
+          musclePriority,
+          soreness,
+          jointPain: input.biofeedback.jointPain,
+          pump: input.biofeedback.pump,
+          workload: input.biofeedback.workload,
+          targetRepsAchieved,
+        });
 
   const nextSetCount = isNextWeekDeload
-    ? Math.max(1, Math.floor(currentSetCount / 2))
-    : Math.max(1, currentSetCount + setDelta);
+    ? Math.max(1, Math.floor(baselineSetCount / 2))
+    : Math.max(1, baselineSetCount + setDelta);
 
   const coachingAlert = evaluateJointPainCoachingAlert(input.biofeedback);
 
