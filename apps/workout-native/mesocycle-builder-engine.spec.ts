@@ -17,6 +17,7 @@ import {
   addMesocycleBuilderExerciseSlot,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
+  reorderMesocycleBuilderExerciseSlots,
   saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
@@ -522,6 +523,33 @@ describe('mesocycle builder engine', () => {
       expect(unfiltered.map((ex) => ex.name)).toContain(
         'Barbell Bent-Over Row'
       );
+    });
+
+    it('reorders slots into the requested permutation with contiguous order and leaves Save gating unchanged', () => {
+      const slots = makeSlotsState();
+      const dayOne = slots.draftWorkouts[0];
+      expect(dayOne.slots.length).toBeGreaterThan(2);
+      const beforeIds = dayOne.slots.map((s) => s.id);
+      const reversedIds = [...beforeIds].reverse();
+
+      const reordered = reorderMesocycleBuilderExerciseSlots(slots, {
+        dayNumber: dayOne.dayNumber,
+        orderedSlotIds: reversedIds,
+      });
+
+      const dayOneAfter = reordered.draftWorkouts[0];
+      expect(dayOneAfter.slots.map((s) => s.id)).toEqual(reversedIds);
+      dayOneAfter.slots.forEach((slot, index) => {
+        expect(slot.orderIndex).toBe(index + 1);
+        // Nothing but position changes: the Exercise and set plan ride along
+        const before = dayOne.slots.find((s) => s.id === slot.id);
+        expect(slot.exerciseId).toBe(before?.exerciseId);
+        expect(slot.week1SetCount).toBe(before?.week1SetCount);
+      });
+
+      // Other days keep their object identity; Save stays gated open.
+      expect(reordered.draftWorkouts[1]).toBe(slots.draftWorkouts[1]);
+      expect(reordered.canSave).toBe(true);
     });
 
     it('narrows choices by name search ANDed with the Equipment Profile', () => {

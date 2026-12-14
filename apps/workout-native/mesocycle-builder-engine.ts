@@ -20,6 +20,7 @@ import {
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
   appendExerciseSlotToDraftWorkout,
+  reorderExerciseSlotsInDraftWorkout,
   validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 
@@ -376,6 +377,24 @@ export function replaceMesocycleBuilderSlotExercise(
       slotId: input.slotId,
       newExerciseId: input.exerciseId,
       exercises: state.exercises,
+    }),
+  });
+}
+
+export interface ReorderMesocycleBuilderExerciseSlotsInput {
+  readonly dayNumber: number;
+  readonly orderedSlotIds: readonly string[];
+}
+
+export function reorderMesocycleBuilderExerciseSlots(
+  state: MesocycleBuilderState,
+  input: ReorderMesocycleBuilderExerciseSlotsInput
+): MesocycleBuilderState {
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts: reorderExerciseSlotsInDraftWorkout(state.draftWorkouts, {
+      dayNumber: input.dayNumber,
+      orderedSlotIds: input.orderedSlotIds,
     }),
   });
 }

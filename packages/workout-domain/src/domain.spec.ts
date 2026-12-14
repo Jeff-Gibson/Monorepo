@@ -18,6 +18,7 @@ import {
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
   appendExerciseSlotToDraftWorkout,
+  reorderExerciseSlotsInDraftWorkout,
   createMaterializedMesocycle,
   calculateWeeklyDirectSets,
   getMesocycleMatrixSummary,
@@ -3346,5 +3347,145 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     const nextTail = nextDay1.exerciseSlots[nextDay1.exerciseSlots.length - 1]!;
     expect(nextTail.exerciseId).toBe(addition.id);
     expect(nextTail.setRows.length).toBeGreaterThan(0);
+  });
+
+  it('reorders Exercise Slots within one draft Workout into the requested permutation with contiguous order, changing nothing but position, and stays compact through remove interplay into Save and Today', () => {
+    const priorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Quads: 'Emphasize',
+      'Side Delts': 'Emphasize',
+      Back: 'Grow',
+      Hamstrings: 'Grow',
+    });
+
+    const draftSchedule = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+    const filledDraft = autoFillExerciseSlots(draftSchedule, {
+      exercises: SEEDED_EXERCISES,
+    });
+
+    const dayOneBefore = filledDraft.find((d) => d.dayNumber === 1)!;
+    expect(dayOneBefore.slots.length).toBeGreaterThan(2);
+    const beforeIds = dayOneBefore.slots.map((s) => s.id);
+    const beforeById = new Map(dayOneBefore.slots.map((s) => [s.id, s]));
+
+    // Missing day and already-ordered requests are no-ops returning the same draft
+    expect(
+      reorderExerciseSlotsInDraftWorkout(filledDraft, {
+        dayNumber: 99,
+        orderedSlotIds: [...beforeIds].reverse(),
+      })
+    ).toBe(filledDraft);
+    expect(
+      reorderExerciseSlotsInDraftWorkout(filledDraft, {
+        dayNumber: 1,
+        orderedSlotIds: beforeIds,
+      })
+    ).toBe(filledDraft);
+
+    // Invalid permutations throw rather than silently dropping work
+    expect(() =>
+      reorderExerciseSlotsInDraftWorkout(filledDraft, {
+        dayNumber: 1,
+        orderedSlotIds: beforeIds.slice(0, -1),
+      })
+    ).toThrow(/permutation/i);
+    expect(() =>
+      reorderExerciseSlotsInDraftWorkout(filledDraft, {
+        dayNumber: 1,
+        orderedSlotIds: [...beforeIds.slice(0, -1), beforeIds[0]!],
+      })
+    ).toThrow(/duplicate/i);
+    expect(() =>
+      reorderExerciseSlotsInDraftWorkout(filledDraft, {
+        dayNumber: 1,
+        orderedSlotIds: [...beforeIds.slice(1), 'does-not-exist'],
+      })
+    ).toThrow(/Unknown slot id/i);
+
+    // Reverse the day: main lift last becomes first, isolation first becomes last
+    const reversedIds = [...beforeIds].reverse();
+    const reordered = reorderExerciseSlotsInDraftWorkout(filledDraft, {
+      dayNumber: 1,
+      orderedSlotIds: reversedIds,
+    });
+    expect(reordered).not.toBe(filledDraft);
+
+    const dayOneAfter = reordered.find((d) => d.dayNumber === 1)!;
+    expect(dayOneAfter.slots.map((s) => s.id)).toEqual(reversedIds);
+    expect(dayOneAfter.slots.map((s) => s.orderIndex)).toEqual(
+      reversedIds.map((_, index) => index + 1)
+    );
+
+    // Reordering changes nothing but position: identity, muscle, Exercise, and
+    // planned set counts ride along untouched
+    for (const slot of dayOneAfter.slots) {
+      const before = beforeById.get(slot.id)!;
+      expect(slot.muscleGroup).toBe(before.muscleGroup);
+      expect(slot.exerciseId).toBe(before.exerciseId);
+      expect(slot.week1SetCount).toBe(before.week1SetCount);
+      expect(slot.deloadSetCount).toBe(before.deloadSetCount);
+    }
+
+    // Untouched days keep their object identity
+    expect(reordered.find((d) => d.dayNumber === 2)).toBe(
+      filledDraft.find((d) => d.dayNumber === 2)
+    );
+
+    // Removal and reorder interplay stays compact: drop the new head, then move
+    // the tail to the front — indices stay contiguous 1..n
+    const droppedHead = removeExerciseSlotFromDraftWorkout(reordered, {
+      dayNumber: 1,
+      slotId: reversedIds[0]!,
+    });
+    const afterDrop = droppedHead.find((d) => d.dayNumber === 1)!;
+    expect(afterDrop.slots.map((s) => s.orderIndex)).toEqual(
+      afterDrop.slots.map((_, index) => index + 1)
+    );
+    const tailFirstIds = [
+      afterDrop.slots[afterDrop.slots.length - 1]!.id,
+      ...afterDrop.slots.slice(0, -1).map((s) => s.id),
+    ];
+    const tailFirst = reorderExerciseSlotsInDraftWorkout(droppedHead, {
+      dayNumber: 1,
+      orderedSlotIds: tailFirstIds,
+    });
+    const dayOneFinal = tailFirst.find((d) => d.dayNumber === 1)!;
+    expect(dayOneFinal.slots.map((s) => s.id)).toEqual(tailFirstIds);
+    expect(dayOneFinal.slots.map((s) => s.orderIndex)).toEqual(
+      tailFirstIds.map((_, index) => index + 1)
+    );
+
+    // The saved order appears in Today in the planned order
+    const saved = createMaterializedMesocycle({
+      name: 'Upper / Lower Block #8',
+      workoutsPerWeek: 4,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+      draftWorkouts: tailFirst,
+      now: '2026-10-25T08:00:00.000Z',
+    });
+    const savedDay1 = saved.microcycles[0]!.workouts.find(
+      (w) => w.dayNumber === 1
+    )!;
+    expect(savedDay1.exerciseSlots.map((s) => s.exerciseId)).toEqual(
+      dayOneFinal.slots.map((s) => s.exerciseId)
+    );
+    expect(savedDay1.exerciseSlots.map((s) => s.orderIndex)).toEqual(
+      dayOneFinal.slots.map((_, index) => index + 1)
+    );
+    const today = getTodayWorkoutContext(saved, SEEDED_EXERCISES);
+    // Today renders Week 1 Day 1 first (nothing completed yet)
+    expect(today?.workout.dayNumber).toBe(1);
+    expect(today?.slots.map((s) => s.slot.exerciseId)).toEqual(
+      dayOneFinal.slots.map((s) => s.exerciseId)
+    );
   });
 });
