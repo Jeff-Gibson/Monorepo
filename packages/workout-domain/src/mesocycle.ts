@@ -826,6 +826,75 @@ export function appendExerciseSlotToDraftWorkout(
   });
 }
 
+export interface ReorderExerciseSlotsInDraftWorkoutInput {
+  readonly dayNumber: number;
+  readonly orderedSlotIds: readonly string[];
+}
+
+// Build-time slot reorder: the day's Draft Exercise Slots rearrange into the
+// requested permutation with contiguous orderIndex, so the lifter's preferred
+// arrangement survives Save into Today. Nothing but position changes — slot
+// identity, Muscle Group, Exercise, and planned set counts stay as they were.
+// Returns the input array unchanged when the day does not exist or the
+// requested order already matches. Throws when the requested ids are not an
+// exact permutation of the day's slots.
+export function reorderExerciseSlotsInDraftWorkout(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  input: ReorderExerciseSlotsInDraftWorkoutInput
+): readonly DraftScheduledWorkout[] {
+  const targetWorkout = draftWorkouts.find(
+    (d) => d.dayNumber === input.dayNumber
+  );
+  if (!targetWorkout) {
+    return draftWorkouts;
+  }
+
+  const currentIds = targetWorkout.slots.map((s) => s.id);
+  if (
+    currentIds.length === input.orderedSlotIds.length &&
+    currentIds.every((id, index) => id === input.orderedSlotIds[index])
+  ) {
+    return draftWorkouts;
+  }
+
+  if (input.orderedSlotIds.length !== targetWorkout.slots.length) {
+    throw new Error(
+      `orderedSlotIds must be a permutation of the day's slots (expected ${targetWorkout.slots.length}, received ${input.orderedSlotIds.length})`
+    );
+  }
+
+  const slotById = new Map(targetWorkout.slots.map((s) => [s.id, s]));
+  const seen = new Set<string>();
+  for (const id of input.orderedSlotIds) {
+    if (seen.has(id)) {
+      throw new Error(`orderedSlotIds contains a duplicate slot id: ${id}`);
+    }
+    seen.add(id);
+    if (!slotById.has(id)) {
+      throw new Error(`Unknown slot id in orderedSlotIds: ${id}`);
+    }
+  }
+
+  return draftWorkouts.map((workout) => {
+    if (workout.dayNumber !== input.dayNumber) {
+      return workout;
+    }
+
+    const slots: DraftExerciseSlot[] = input.orderedSlotIds.map((id, index) => {
+      const slot = slotById.get(id);
+      if (!slot) {
+        throw new Error(`Unknown slot id in orderedSlotIds: ${id}`);
+      }
+      return {
+        ...slot,
+        orderIndex: index + 1,
+      };
+    });
+
+    return { ...workout, slots };
+  });
+}
+
 export interface CreateMaterializedMesocycleInput {
   readonly id?: string;
   readonly name: string;

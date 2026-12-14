@@ -20,6 +20,7 @@ import {
   removeExerciseSlotFromDraftWorkout,
   replaceExerciseInDraftSlot,
   appendExerciseSlotToDraftWorkout,
+  reorderExerciseSlotsInDraftWorkout,
   validateRecoveryBudget,
 } from '@monorepo/workout-domain';
 
@@ -375,6 +376,63 @@ export function replaceMesocycleBuilderSlotExercise(
       newExerciseId: input.exerciseId,
       exercises: state.exercises,
     }),
+  });
+}
+
+export interface ReorderMesocycleBuilderExerciseSlotsInput {
+  readonly dayNumber: number;
+  readonly orderedSlotIds: readonly string[];
+}
+
+export function reorderMesocycleBuilderExerciseSlots(
+  state: MesocycleBuilderState,
+  input: ReorderMesocycleBuilderExerciseSlotsInput
+): MesocycleBuilderState {
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts: reorderExerciseSlotsInDraftWorkout(state.draftWorkouts, {
+      dayNumber: input.dayNumber,
+      orderedSlotIds: input.orderedSlotIds,
+    }),
+  });
+}
+
+export interface MoveMesocycleBuilderExerciseSlotInput extends MesocycleBuilderSlotRef {
+  readonly direction: 'up' | 'down';
+}
+
+export function moveMesocycleBuilderExerciseSlot(
+  state: MesocycleBuilderState,
+  input: MoveMesocycleBuilderExerciseSlotInput
+): MesocycleBuilderState {
+  const targetDay = state.draftWorkouts.find(
+    (day) => day.dayNumber === input.dayNumber
+  );
+  if (!targetDay) {
+    return state;
+  }
+
+  const currentIds = targetDay.slots.map((slot) => slot.id);
+  const fromIndex = currentIds.indexOf(input.slotId);
+  if (fromIndex === -1) {
+    return state;
+  }
+
+  const toIndex = input.direction === 'up' ? fromIndex - 1 : fromIndex + 1;
+  if (toIndex < 0 || toIndex >= currentIds.length) {
+    return state;
+  }
+
+  const orderedSlotIds = [...currentIds];
+  const [movedId] = orderedSlotIds.splice(fromIndex, 1);
+  if (movedId === undefined) {
+    return state;
+  }
+  orderedSlotIds.splice(toIndex, 0, movedId);
+
+  return reorderMesocycleBuilderExerciseSlots(state, {
+    dayNumber: input.dayNumber,
+    orderedSlotIds,
   });
 }
 

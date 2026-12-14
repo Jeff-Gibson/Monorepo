@@ -36,6 +36,10 @@ interface SlotsStepProps {
     event: NativeSyntheticEvent<NativeScrollEvent>
   ) => void;
   readonly onRemoveSlot: (slotRef: MesocycleBuilderSlotRef) => void;
+  readonly onMoveSlot: (
+    slotRef: MesocycleBuilderSlotRef,
+    direction: 'up' | 'down'
+  ) => void;
   readonly onApplySlotExercise: (
     slotRef: MesocycleBuilderSlotRef,
     exerciseId: string
@@ -82,6 +86,7 @@ export function SlotsStep({
   onSelectDay,
   onPagerSettle,
   onRemoveSlot,
+  onMoveSlot,
   onApplySlotExercise,
   onOpenReplaceSheet,
   onOpenAddSheet,
@@ -89,14 +94,60 @@ export function SlotsStep({
   const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
 
+  const renderMoveControls = (
+    slotRef: MesocycleBuilderSlotRef,
+    moveLabel: string,
+    canMoveUp: boolean,
+    canMoveDown: boolean
+  ): React.ReactElement => (
+    <View style={styles.moveRow}>
+      <Pressable
+        style={[styles.moveButton, !canMoveUp && styles.moveButtonDisabled]}
+        disabled={!canMoveUp}
+        onPress={() => onMoveSlot(slotRef, 'up')}
+        accessibilityLabel={`Move ${moveLabel} up`}
+        accessibilityHint="Reorders this Exercise one position earlier in the day"
+      >
+        <Text
+          style={[
+            styles.moveButtonText,
+            !canMoveUp && styles.moveButtonTextDisabled,
+          ]}
+        >
+          ↑ Up
+        </Text>
+      </Pressable>
+      <Pressable
+        style={[styles.moveButton, !canMoveDown && styles.moveButtonDisabled]}
+        disabled={!canMoveDown}
+        onPress={() => onMoveSlot(slotRef, 'down')}
+        accessibilityLabel={`Move ${moveLabel} down`}
+        accessibilityHint="Reorders this Exercise one position later in the day"
+      >
+        <Text
+          style={[
+            styles.moveButtonText,
+            !canMoveDown && styles.moveButtonTextDisabled,
+          ]}
+        >
+          ↓ Down
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   const renderSlotCard = (
     dayNumber: number,
-    card: SlotStepSlotCard
+    card: SlotStepSlotCard,
+    cardIndex: number,
+    cardCount: number
   ): React.ReactElement => {
     const slotRef: MesocycleBuilderSlotRef = {
       dayNumber,
       slotId: card.slotId,
     };
+    const canMoveUp = cardIndex > 0;
+    const canMoveDown = cardIndex < cardCount - 1;
     const openSheet = (): void => {
       onOpenReplaceSheet({
         ...slotRef,
@@ -124,6 +175,12 @@ export function SlotsStep({
         <View key={card.slotId} style={[styles.slotCard, styles.slotCardEmpty]}>
           <Text style={styles.slotMuscle}>{card.muscleGroup} — Empty Slot</Text>
           <Text style={styles.slotEquip}>{card.setCountsLabel}</Text>
+          {renderMoveControls(
+            slotRef,
+            `empty ${card.muscleGroup} slot`,
+            canMoveUp,
+            canMoveDown
+          )}
           <View style={styles.replaceChips}>
             {inlineChoices.map((exercise) => (
               <Pressable
@@ -166,6 +223,12 @@ export function SlotsStep({
         <Text style={styles.slotEquip}>
           {card.equipmentType} • {card.setCountsLabel}
         </Text>
+        {renderMoveControls(
+          slotRef,
+          card.exerciseName ?? card.muscleGroup,
+          canMoveUp,
+          canMoveDown
+        )}
         <Pressable style={styles.replaceChip} onPress={openSheet}>
           <Text style={styles.replaceChipText}>Replace Exercise</Text>
         </Pressable>
@@ -255,7 +318,9 @@ export function SlotsStep({
                     wizard.draftWorkouts,
                     day.dayNumber,
                     wizard.exercises
-                  ).map((card) => renderSlotCard(day.dayNumber, card))}
+                  ).map((card, cardIndex, cards) =>
+                    renderSlotCard(day.dayNumber, card, cardIndex, cards.length)
+                  )}
                   <AddExerciseButton
                     dayNumber={day.dayNumber}
                     onPress={() => onOpenAddSheet(day.dayNumber)}
@@ -427,6 +492,33 @@ const styles = StyleSheet.create({
     color: PALETTE.text,
     fontSize: 12,
     fontWeight: '700',
+  },
+  moveRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  moveButton: {
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  moveButtonDisabled: {
+    opacity: 0.45,
+  },
+  moveButtonText: {
+    color: PALETTE.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  moveButtonTextDisabled: {
+    color: PALETTE.muted,
   },
   addButton: {
     minHeight: 44,
