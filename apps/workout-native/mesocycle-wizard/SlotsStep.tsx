@@ -204,17 +204,14 @@ function DaySlotsPane({
     return (
       <ScaleDecorator>
         <Pressable
-          style={[styles.cardRow, isActive && styles.cardRowActive]}
+          style={isActive ? styles.cardActive : undefined}
           onLongPress={drag}
           delayLongPress={300}
           disabled={isActive}
           accessibilityLabel={`Drag ${dragLabel} to reorder`}
           accessibilityHint="Touch and hold, then drag up or down to reorder this Exercise"
         >
-          <View style={[styles.grip, isActive && styles.gripActive]}>
-            <Text style={styles.gripText}>⠿</Text>
-          </View>
-          <View style={styles.cardBody}>{cardBody}</View>
+          {cardBody}
         </Pressable>
       </ScaleDecorator>
     );
@@ -466,35 +463,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  cardRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'stretch',
-  },
-  cardRowActive: {
+  cardActive: {
     opacity: 0.92,
-  },
-  grip: {
-    width: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: PALETTE.chipFill,
-    borderColor: PALETTE.chipLine,
-    borderWidth: 1,
-    borderRadius: 10,
-    alignSelf: 'stretch',
-  },
-  gripActive: {
-    backgroundColor: PALETTE.limeSoft,
-    borderColor: PALETTE.lime,
-  },
-  gripText: {
-    color: PALETTE.muted,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  cardBody: {
-    flex: 1,
   },
   slotCard: {
     backgroundColor: PALETTE.panel,
