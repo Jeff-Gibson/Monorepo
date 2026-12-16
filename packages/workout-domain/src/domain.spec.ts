@@ -1726,8 +1726,24 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       })
     ).toBe(-1);
 
-    // 3. Grow Priority:
-    // Recovered well (soreness <= 3), manageable workload (workload <= 2), low/moderate pump (pump <= 2), jointPain = 0 -> +1 set
+    // 3. Grow Priority: adds a set only on clear under-stimulation (last
+    // resort). Triple-1s (soreness = 1, pump = 1, workload = 1,
+    // jointPain = 0) -> +1 set; a merely "good" week holds steady (0) and
+    // progresses load/reps instead.
+    expect(
+      calculateVolumeSetDelta({
+        musclePriority: 'Grow',
+        soreness: 1,
+        jointPain: 0,
+        pump: 1,
+        workload: 1,
+        targetRepsAchieved: true,
+      })
+    ).toBe(1);
+
+    // Recovered but adequately stimulated (soreness = 2, pump = 2,
+    // workload = 2) -> holds steady (0): the stimulus landed, so volume
+    // stays while load/reps progress.
     expect(
       calculateVolumeSetDelta({
         musclePriority: 'Grow',
@@ -1737,7 +1753,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
         workload: 2,
         targetRepsAchieved: true,
       })
-    ).toBe(1);
+    ).toBe(0);
 
     // Soreness = 3 (Healed just on time) with Pump = 3 (Amazing) -> holds steady (0)
     expect(
@@ -1774,7 +1790,9 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       })
     ).toBe(0);
 
-    // 4. Emphasize Priority:
+    // 4. Emphasize Priority: +2 only on strict triple-1s (under-stimulated &
+    // well-recovered); +1 on narrow low-stimulus (pump = 1, workload <= 2,
+    // soreness <= 2); everything else with adequate stimulus holds (0).
     // Under-stimulated & well-recovered (soreness = 1, pump = 1, workload = 1, jointPain = 0) -> +2 sets
     expect(
       calculateVolumeSetDelta({
@@ -1787,7 +1805,8 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       })
     ).toBe(2);
 
-    // Well-recovered (soreness = 2, pump = 2, workload = 2, jointPain = 0) -> +1 set
+    // Merely "good" weeks hold steady (0): adequate stimulus, so load/reps
+    // progress instead of volume.
     expect(
       calculateVolumeSetDelta({
         musclePriority: 'Emphasize',
@@ -1797,9 +1816,10 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
         workload: 2,
         targetRepsAchieved: true,
       })
-    ).toBe(1);
+    ).toBe(0);
 
-    // Soreness = 3 (Healed just on time) + workload <= 2 + pump <= 2 + jointPain = 0 -> +1 set
+    // Soreness = 3 (Healed just on time) + workload <= 2 + pump <= 2 + jointPain = 0 -> holds steady (0):
+    // adequate stimulus at this soreness never adds under last-resort rules
     expect(
       calculateVolumeSetDelta({
         musclePriority: 'Emphasize',
@@ -1809,7 +1829,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
         workload: 2,
         targetRepsAchieved: true,
       })
-    ).toBe(1);
+    ).toBe(0);
 
     // Soreness = 3 + pump = 3 (Amazing) -> holds steady (0)
     expect(
@@ -2009,7 +2029,9 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       calculateWeeklyDirectSets(meso.microcycles[1], SEEDED_EXERCISES).Chest
     ).toBeGreaterThan(DEFAULT_VOLUME_LANDMARKS.Chest.mrv);
 
-    // Now log all 3 sets of Bayesian Cable Lateral Raise at 30 lbs x 14 reps (minLoadIncrement = 2.5 -> 2.5 / 30 = 8.33% > 7.5% -> +1 rep progression to 30 lbs x 15 reps @ 2 RIR)
+    // Now log all 3 sets of Bayesian Cable Lateral Raise at 30 lbs x 14 reps (2.5 / 30 = 8.33% > 7.5% -> +1 rep progression to 30 lbs x 15 reps @ 2 RIR).
+    // Volume holds at 3 sets under last-resort rules (Grow adds only on
+    // triple-1s; soreness = 2, pump = 2, workload = 2 is adequate stimulus).
     const sideDeltSlotW1 = meso.microcycles[0].workouts[0].exerciseSlots[1];
     for (const sr of sideDeltSlotW1.setRows) {
       meso = logSetRow(
@@ -2030,7 +2052,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
     const activeSideDeltRowsW2 = sideDeltSlotW2.setRows.filter(
       (sr) => sr.deletedAt === null
     );
-    expect(activeSideDeltRowsW2.length).toBe(4); // 3 + 1 = 4 sets (Grow priority, soreness=2, pump=2, workload=2)
+    expect(activeSideDeltRowsW2.length).toBe(3); // holds at 3 sets (adequate stimulus); load/reps still progress
     for (const sr of activeSideDeltRowsW2) {
       expect(sr.prescription).toEqual({
         targetRir: 2,
@@ -2399,7 +2421,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
         workingReps: 8,
         targetRir: 2,
         estimated1RM: 278.67,
-        completedSetCount: 4,
+        completedSetCount: 3,
       },
       {
         weekNumber: 3,
@@ -2407,7 +2429,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
         workingReps: 8,
         targetRir: 1,
         estimated1RM: 285,
-        completedSetCount: 5,
+        completedSetCount: 3,
       },
       {
         weekNumber: 4,
@@ -2424,7 +2446,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
 
     const history = getExerciseHistoricalPerformance([meso], squat.id);
     expect(history.exerciseId).toBe(squat.id);
-    expect(history.totalCompletedSets).toBe(12); // 3 + 4 + 5
+    expect(history.totalCompletedSets).toBe(9); // 3 + 3 + 3 (volume holds; strength progresses via load)
     expect(history.personalBest1RM).toBe(285);
     expect(history.entries.length).toBe(3);
     expect(history.entries[2]).toMatchObject({
@@ -2434,7 +2456,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
       workingLoad: 225,
       workingReps: 8,
       estimated1RM: 285,
-      completedSets: 5,
+      completedSets: 3,
     });
   });
 
@@ -3749,11 +3771,18 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
         completed: true,
       });
     }
+    // Triple-1s: clearly under-stimulated but recovered -> Grow +1 on top of
+    // the logged baseline of 2 (not the scheduled 4).
+    meso = logPreExerciseSoreness(meso, {
+      workoutId: w1d1.id,
+      muscleGroup: 'Chest',
+      soreness: 1,
+    });
     const updatedW1 = meso.microcycles[0].workouts[0].exerciseSlots[0];
     const forecastW2 = previewNextWeekAutoregulation(meso, {
       workoutId: w1d1.id,
       exerciseSlotId: updatedW1.id,
-      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      biofeedback: { jointPain: 0, pump: 1, workload: 1 },
     });
     expect(forecastW2?.setDelta).toBe(1);
     expect(forecastW2?.nextSetCount).toBe(3);
@@ -3761,7 +3790,7 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
     meso = submitPostExerciseBiofeedback(meso, {
       workoutId: w1d1.id,
       exerciseSlotId: updatedW1.id,
-      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      biofeedback: { jointPain: 0, pump: 1, workload: 1 },
     });
     expect(
       meso.microcycles[1].workouts[0].exerciseSlots[0].setRows.filter(

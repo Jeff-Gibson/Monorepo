@@ -643,7 +643,7 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
       now: '2026-07-15T08:16:00.000Z',
     });
 
-    // 4. Log all 3 sets of Bayesian Cable Lateral Raise at 30 lbs x 14 reps (minLoadIncrement = 2.5 -> 8.33% > 7.5% -> +1 rep progression to 30 lbs x 15 reps @ 2 RIR, +1 set to 4 sets)
+    // 4. Log all 3 sets of Bayesian Cable Lateral Raise at 30 lbs x 14 reps (minLoadIncrement = 2.5 -> 8.33% > 7.5% -> +1 rep progression to 30 lbs x 15 reps @ 2 RIR, volume holds at 3 sets)
     const sideDeltSlotW1 =
       afterReduction!.microcycles[0].workouts[0].exerciseSlots[1];
     for (const sr of sideDeltSlotW1.setRows) {
@@ -720,8 +720,10 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
       DEFAULT_VOLUME_LANDMARKS.Chest.mrv
     );
 
-    // Slot 2: Bayesian Cable Lateral Raise -> 4 sets (+1 set), 30 lbs x 15 reps (+1 rep fallback since 2.5/30 > 7.5%) @ 2 RIR
-    expect(w2Slots[1].setRows.length).toBe(4);
+    // Slot 2: Bayesian Cable Lateral Raise -> holds at 3 sets under last-resort rules
+    // (Grow adds only on triple-1s; soreness = 2, pump = 2, workload = 2 is adequate
+    // stimulus), 30 lbs x 15 reps (+1 rep fallback since 2.5/30 > 7.5%) @ 2 RIR
+    expect(w2Slots[1].setRows.length).toBe(3);
     expect(w2Slots[1].setRows[0].prescription).toEqual({
       targetRir: 2,
       targetLoad: 30,

@@ -2486,19 +2486,19 @@ export function calculateVolumeSetDelta(
     return 0;
   }
 
-  // CRITICAL SPEC INVARIANT: Seeded population MRV never hard-clamps upward volume progression!
-  if (input.musclePriority === 'Emphasize') {
-    if (soreness <= 2 && input.pump === 1 && input.workload === 1) {
-      return 2;
-    }
-    return 1;
+  // Last-resort additions: volume only grows on clear under-stimulation
+  // (low pump + easy workload) with low soreness as the recovery permission
+  // slip. Adequate stimulus (pump >= 2 with workload >= 2) holds volume and
+  // progresses load/reps instead — sets are expensive (~4 min each), so they
+  // are the last lever, not the default. jointPain is 0 here (1 holds above,
+  // 2 reduces above) and target reps were achieved (a miss reduces above).
+  const tripleOnes = soreness === 1 && input.pump === 1 && input.workload === 1;
+  if (tripleOnes) {
+    return input.musclePriority === 'Emphasize' ? 2 : 1;
   }
 
-  // Grow priority
-  if (soreness <= 3 && input.workload <= 2 && input.pump <= 2) {
-    return 1;
-  }
-  if (soreness === 1 && input.workload === 1) {
+  const lowStimulus = input.pump === 1 && input.workload <= 2 && soreness <= 2;
+  if (lowStimulus && input.musclePriority === 'Emphasize') {
     return 1;
   }
 
