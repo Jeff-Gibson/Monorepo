@@ -177,11 +177,10 @@ function ScaleGrid<Rating extends number>({
   );
 }
 
-interface StepperInputProps {
+interface TypedInputProps {
   readonly item: TodayExerciseSlotContext;
   readonly setRow: SetRow;
   readonly field: 'load' | 'reps';
-  readonly step: number;
   readonly onPatch: (
     setRowId: string,
     patch: SetRowPatch,
@@ -189,31 +188,17 @@ interface StepperInputProps {
   ) => Promise<void>;
 }
 
-function StepperInput({
+function TypedInput({
   item,
   setRow,
   field,
-  step,
   onPatch,
-}: StepperInputProps): React.ReactElement {
+}: TypedInputProps): React.ReactElement {
   const slotContext: SlotInteractionContext = {
     slotId: item.slot.id,
     primaryMuscle: item.primaryMuscleGroup,
   };
   const label = field === 'load' ? 'weight' : 'reps';
-
-  const adjust = (delta: number): void => {
-    const current =
-      field === 'load'
-        ? (setRow.loggedLoad ?? setRow.prescription.targetLoad ?? 0)
-        : (setRow.loggedReps ?? setRow.prescription.targetReps ?? 0);
-    const next = Math.max(0, current + delta);
-    void onPatch(
-      setRow.id,
-      field === 'load' ? { loggedLoad: next } : { loggedReps: next },
-      slotContext
-    );
-  };
 
   const type = (raw: string): void => {
     const parsed = parseSetInput(raw);
@@ -225,28 +210,20 @@ function StepperInput({
   };
 
   return (
-    <View style={styles.stepper}>
-      <Pressable
-        style={styles.stepTap}
-        onPress={() => adjust(-step)}
-        accessibilityLabel={`Set ${setRow.setNumber} decrease ${label}`}
-      >
-        <Text style={styles.stepTapText}>−</Text>
-      </Pressable>
+    <View
+      style={[styles.typedField, field === 'reps' && styles.typedFieldReps]}
+    >
       <TextInput
         style={styles.numInput}
         keyboardType="numeric"
         value={setRowDisplayValue(setRow, field)}
+        placeholder={
+          field === 'reps' ? `${setRow.prescription.targetRir} RIR` : undefined
+        }
+        placeholderTextColor="#7b847b"
         onChangeText={type}
         accessibilityLabel={`Set ${setRow.setNumber} ${label}`}
       />
-      <Pressable
-        style={styles.stepTap}
-        onPress={() => adjust(step)}
-        accessibilityLabel={`Set ${setRow.setNumber} increase ${label}`}
-      >
-        <Text style={styles.stepTapText}>+</Text>
-      </Pressable>
     </View>
   );
 }
@@ -520,6 +497,18 @@ export function TodayScreen({
     setActiveMesocycle(updated);
   };
 
+  const handleRemoveSetRow = async (
+    slotId: string,
+    setRowId: string
+  ): Promise<void> => {
+    const updated = await mesocycleRepository.removeSetRow(
+      mesocycle.id,
+      slotId,
+      setRowId
+    );
+    setActiveMesocycle(updated);
+  };
+
   const handleSaveSoreness = async (): Promise<void> => {
     if (sorenessSlotId === null) {
       return;
@@ -607,18 +596,16 @@ export function TodayScreen({
         style={[styles.setCard, isDone && styles.setCardDone]}
       >
         <Text style={styles.setIdx}>{setRow.setNumber}</Text>
-        <StepperInput
+        <TypedInput
           item={item}
           setRow={setRow}
           field="load"
-          step={item.exercise?.minLoadIncrement ?? 5}
           onPatch={handleUpdateSetRow}
         />
-        <StepperInput
+        <TypedInput
           item={item}
           setRow={setRow}
           field="reps"
-          step={1}
           onPatch={handleUpdateSetRow}
         />
         <Pressable
@@ -635,6 +622,17 @@ export function TodayScreen({
         >
           <Text style={styles.checkBtnText}>✓</Text>
         </Pressable>
+        {!isDone && item.setRows.length > 1 ? (
+          <Pressable
+            style={styles.skipBtn}
+            onPress={() => void handleRemoveSetRow(item.slot.id, setRow.id)}
+            accessibilityLabel={`Skip set ${setRow.setNumber}`}
+          >
+            <Text style={styles.skipBtnText}>Skip</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.skipPlaceholder} />
+        )}
       </View>
     );
   };
@@ -688,6 +686,13 @@ export function TodayScreen({
           </Pressable>
         </View>
         <View style={styles.setList}>
+          <View style={styles.setHeadRow}>
+            <Text style={styles.setHeadIdx}>SET</Text>
+            <Text style={[styles.setHeadLabel, styles.setHeadLoad]}>LBS</Text>
+            <Text style={[styles.setHeadLabel, styles.setHeadReps]}>REPS</Text>
+            <Text style={styles.setHeadDone}>DONE</Text>
+            <View style={styles.skipPlaceholder} />
+          </View>
           {item.setRows.map((setRow) => renderSetRowCard(item, setRow))}
         </View>
         <Pressable
@@ -1093,6 +1098,40 @@ const styles = StyleSheet.create({
   setList: {
     gap: 7,
   },
+  setHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+  },
+  setHeadIdx: {
+    width: 24,
+    color: PALETTE.dim,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  setHeadLabel: {
+    color: PALETTE.dim,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textAlign: 'center',
+  },
+  setHeadLoad: {
+    flex: 1,
+  },
+  setHeadReps: {
+    flex: 1.2,
+  },
+  setHeadDone: {
+    width: 44,
+    color: PALETTE.dim,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textAlign: 'center',
+  },
   setCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1115,25 +1154,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: 'monospace',
   },
-  stepper: {
+  typedField: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: PALETTE.bgDeep,
     borderRadius: 10,
     minHeight: 44,
     overflow: 'hidden',
+    paddingHorizontal: 6,
   },
-  stepTap: {
-    width: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-  },
-  stepTapText: {
-    color: PALETTE.muted,
-    fontSize: 16,
-    fontWeight: '700',
+  typedFieldReps: {
+    flex: 1.2,
   },
   numInput: {
     flex: 1,
@@ -1161,6 +1194,25 @@ const styles = StyleSheet.create({
     color: PALETTE.muted,
     fontSize: 16,
     fontWeight: '800',
+  },
+  skipBtn: {
+    width: 56,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 11,
+    borderColor: PALETTE.cardLine,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+  },
+  skipBtnText: {
+    color: PALETTE.muted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  skipPlaceholder: {
+    width: 56,
+    minHeight: 44,
   },
   addSetBtn: {
     minHeight: 44,
