@@ -20,9 +20,11 @@ import {
 } from '../mesocycle-builder-engine';
 import {
   getSlotStepDayNav,
+  getSlotStepDayRegenerateControl,
   getSlotStepReplaceChoices,
   getSlotStepSlotCards,
   SLOT_STEP_INLINE_CHOICE_LIMIT,
+  SlotStepDayRegenerateControl,
   SlotStepSlotCard,
 } from '../mesocycle-wizard-view-model';
 import { PALETTE, iconButtonStyles } from '../shared-ui';
@@ -52,6 +54,8 @@ interface SlotsStepProps {
   ) => void;
   readonly onOpenReplaceSheet: (target: ReplaceTargetSlot) => void;
   readonly onOpenAddSheet: (dayNumber: number) => void;
+  /** Opts an edited day back into the current plan. */
+  readonly onRegenerateDay: (dayNumber: number) => void;
 }
 
 interface AddExerciseButtonProps {
@@ -86,6 +90,8 @@ function AddExerciseButton({
 interface DaySlotsPaneProps {
   readonly dayNumber: number;
   readonly cards: readonly SlotStepSlotCard[];
+  /** The day's regenerate control, or null on untouched days. */
+  readonly regenerateControl: SlotStepDayRegenerateControl | null;
   /** False while any pane is dragging — freezes the horizontal pager. */
   readonly scrollEnabled: boolean;
   readonly onDraggingChange: (isDragging: boolean) => void;
@@ -100,6 +106,7 @@ interface DaySlotsPaneProps {
   ) => void;
   readonly onOpenReplaceSheet: (target: ReplaceTargetSlot) => void;
   readonly onOpenAddSheet: (dayNumber: number) => void;
+  readonly onRegenerateDay: (dayNumber: number) => void;
   readonly exerciseChoices: ReturnType<
     typeof getMesocycleBuilderExerciseChoices
   >;
@@ -108,14 +115,20 @@ interface DaySlotsPaneProps {
 /**
  * One day's reorderable slot list. Dragging starts with a 300ms hold on
  * the ⠿ grip (which calls the list's `drag()` activator); every other
- * touch — Remove, Replace, Add, vertical scroll — behaves as before.
- * Fully native interactions via Reanimated + Gesture Handler, with
- * autoscroll near the list edges. Drop commits the visible order through
- * the engine's reorder operation: position only, set counts untouched.
+ * touch — Remove, Replace, Add, Regenerate, vertical scroll — behaves
+ * as before. Fully native interactions via Reanimated + Gesture Handler,
+ * with autoscroll near the list edges. Drop commits the visible order
+ * through the engine's reorder operation: position only, set counts
+ * untouched.
+ *
+ * A day the lifter has edited carries a banner and the per-day
+ * regenerate control: regeneration preserves edited days, so rejoining
+ * the current plan is the lifter's explicit choice.
  */
 function DaySlotsPane({
   dayNumber,
   cards,
+  regenerateControl,
   scrollEnabled,
   onDraggingChange,
   onReorderSlots,
@@ -123,6 +136,7 @@ function DaySlotsPane({
   onApplySlotExercise,
   onOpenReplaceSheet,
   onOpenAddSheet,
+  onRegenerateDay,
   exerciseChoices,
 }: DaySlotsPaneProps): React.ReactElement {
   const renderItem = ({
@@ -224,6 +238,25 @@ function DaySlotsPane({
       renderItem={renderItem}
       scrollEnabled={scrollEnabled}
       contentContainerStyle={styles.dayPaneBody}
+      ListHeaderComponent={
+        regenerateControl !== null ? (
+          <View style={styles.editedDayCard}>
+            <Text style={styles.editedDayText}>
+              You've edited this day — it's preserved when Muscle Priorities
+              change.
+            </Text>
+            <Pressable
+              style={styles.regenerateButton}
+              onPress={() => onRegenerateDay(regenerateControl.dayNumber)}
+              accessibilityLabel={regenerateControl.label}
+            >
+              <Text style={styles.regenerateButtonText}>
+                ↻ Regenerate Day {regenerateControl.dayNumber} to the plan
+              </Text>
+            </Pressable>
+          </View>
+        ) : undefined
+      }
       ListEmptyComponent={
         <View style={styles.dayEmptyCard}>
           <Text style={styles.dayEmptyText}>
@@ -265,7 +298,7 @@ function DaySlotsPane({
  * Step 3 — day-by-day Exercise Slots. Day pills / prev-next arrows /
  * horizontal paging all drive one activeDayNumber; every pane renders its
  * own long-press-to-drag slot list. All slot operations run through the
- * engine.
+ * engine, and edited days offer the per-day regenerate control.
  */
 export function SlotsStep({
   wizard,
@@ -279,6 +312,7 @@ export function SlotsStep({
   onApplySlotExercise,
   onOpenReplaceSheet,
   onOpenAddSheet,
+  onRegenerateDay,
 }: SlotsStepProps): React.ReactElement {
   const dayNav = getSlotStepDayNav(wizard.draftWorkouts, activeDayNumber);
   const exerciseChoices = getMesocycleBuilderExerciseChoices(wizard);
@@ -360,6 +394,11 @@ export function SlotsStep({
                 day.dayNumber,
                 wizard.exercises
               )}
+              regenerateControl={getSlotStepDayRegenerateControl(
+                wizard.draftWorkouts,
+                wizard.editedDayNumbers,
+                day.dayNumber
+              )}
               scrollEnabled={!isDragging}
               onDraggingChange={setIsDragging}
               onReorderSlots={onReorderSlots}
@@ -367,6 +406,7 @@ export function SlotsStep({
               onApplySlotExercise={onApplySlotExercise}
               onOpenReplaceSheet={onOpenReplaceSheet}
               onOpenAddSheet={onOpenAddSheet}
+              onRegenerateDay={onRegenerateDay}
               exerciseChoices={exerciseChoices}
             />
           </View>
@@ -447,6 +487,33 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 14,
     gap: 9,
+  },
+  editedDayCard: {
+    backgroundColor: PALETTE.limeFaint,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 13,
+    padding: 12,
+    gap: 9,
+  },
+  editedDayText: {
+    color: PALETTE.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  regenerateButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.chipFill,
+    borderColor: PALETTE.chipLine,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  regenerateButtonText: {
+    color: PALETTE.text,
+    fontSize: 12,
+    fontWeight: '700',
   },
   dayEmptyCard: {
     borderStyle: 'dashed',

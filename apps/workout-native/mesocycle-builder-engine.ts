@@ -31,6 +31,12 @@ import {
  * slot operations, Recovery Budget validation, and materialization — into
  * the wizard's flow. No UI and no repository access: the caller supplies
  * the Exercise catalog and the active Equipment Profile.
+ *
+ * The wizard is forward-only through Setup, but Slots retreats to Budget
+ * so rethinking emphasis never restarts the build: any add, remove,
+ * replace, or reorder marks that day edited, re-advancing regenerates
+ * only the untouched days, and an edited day can opt back into the
+ * current plan through the per-day regenerate operation.
  */
 
 export type MesocycleBuilderStepId = 'Setup' | 'Budget' | 'Slots';
@@ -72,6 +78,14 @@ export interface MesocycleBuilderState {
   readonly musclePriorities: Readonly<Record<MuscleGroup, MusclePriority>>;
   readonly recoveryBudget: RecoveryBudgetValidationResult;
   readonly draftWorkouts: readonly DraftScheduledWorkout[];
+  /**
+   * Day numbers the lifter has edited on the Slots step (add, remove,
+   * replace, or reorder). Regeneration preserves these days wholesale
+   * and re-fills only the untouched days from the current priorities;
+   * each edited day can opt back into the plan through the per-day
+   * regenerate operation.
+   */
+  readonly editedDayNumbers: readonly number[];
   readonly seededPrescriptionsByExerciseId: Readonly<
     Record<string, MesocycleBuilderSeededPrescription>
   >;
@@ -89,6 +103,7 @@ interface MesocycleBuilderCoreState {
   readonly structure: MesocycleBuilderStructure;
   readonly musclePriorities: Readonly<Record<MuscleGroup, MusclePriority>>;
   readonly draftWorkouts: readonly DraftScheduledWorkout[];
+  readonly editedDayNumbers: readonly number[];
   readonly seededPrescriptionsByExerciseId: Readonly<
     Record<string, MesocycleBuilderSeededPrescription>
   >;
@@ -229,6 +244,7 @@ export function startMesocycleBuilder(
     structure,
     musclePriorities,
     draftWorkouts: [],
+    editedDayNumbers: [],
     seededPrescriptionsByExerciseId,
     exercises: input.exercises,
     equipmentProfile: input.equipmentProfile ?? null,
@@ -273,6 +289,40 @@ export function updateMesocycleBuilderMusclePriorities(
   return assembleMesocycleBuilderState({ ...state, musclePriorities });
 }
 
+/**
+ * The canonical draft for the current structure, start method, and
+ * Muscle Priorities: generated, then auto-filled through the active
+ * Equipment Profile.
+ */
+function generateFilledDraft(
+  state: MesocycleBuilderCoreState
+): readonly DraftScheduledWorkout[] {
+  return autoFillExerciseSlots(
+    generateDraftWorkoutSchedule({
+      workoutsPerWeek: state.structure.workoutsPerWeek,
+      startMethod: state.startMethod,
+      templateId: state.templateId,
+      musclePriorities: state.musclePriorities,
+    }),
+    {
+      exercises: state.exercises,
+      equipmentProfile: state.equipmentProfile ?? undefined,
+    }
+  );
+}
+
+/**
+ * Appends a day to the edited-days list unless it is already there.
+ */
+function markDayEdited(
+  editedDayNumbers: readonly number[],
+  dayNumber: number
+): readonly number[] {
+  return editedDayNumbers.includes(dayNumber)
+    ? editedDayNumbers
+    : [...editedDayNumbers, dayNumber];
+}
+
 export function advanceMesocycleBuilderStep(
   state: MesocycleBuilderState
 ): MesocycleBuilderState {
@@ -288,30 +338,103 @@ export function advanceMesocycleBuilderStep(
       return state;
     }
 
-    // Entering Slots generates the draft from the current structure and
-    // Muscle Priorities, then auto-fills every slot through the active
-    // Equipment Profile.
-    const draftWorkouts = autoFillExerciseSlots(
-      generateDraftWorkoutSchedule({
-        workoutsPerWeek: state.structure.workoutsPerWeek,
-        startMethod: state.startMethod,
-        templateId: state.templateId,
-        musclePriorities: state.musclePriorities,
-      }),
-      {
-        exercises: state.exercises,
-        equipmentProfile: state.equipmentProfile ?? undefined,
+    // Entering Slots regenerates the draft from the current structure and
+    // Muscle Priorities, then auto-fills every new slot through the
+    // active Equipment Profile. Days the lifter edited survive the
+    // regeneration wholesale — only untouched days take the new plan. A
+    // structure change that altered the day count regenerates everything
+    // and clears the edit marks, since the preserved content no longer
+    // has a day to map to.
+    const freshDraft = generateFilledDraft(state);
+    const canPreserveEdits =
+      state.editedDayNumbers.length > 0 &&
+      state.draftWorkouts.length === freshDraft.length;
+
+    if (!canPreserveEdits) {
+      return assembleMesocycleBuilderState({
+        ...state,
+        step: 'Slots',
+        draftWorkouts: freshDraft,
+        editedDayNumbers: [],
+      });
+    }
+
+    const editedDays = new Set(state.editedDayNumbers);
+    const draftWorkouts = freshDraft.map((freshDay) => {
+      if (!editedDays.has(freshDay.dayNumber)) {
+        return freshDay;
       }
-    );
+      const editedDay = state.draftWorkouts.find(
+        (day) => day.dayNumber === freshDay.dayNumber
+      );
+      return editedDay ?? freshDay;
+    });
 
     return assembleMesocycleBuilderState({
       ...state,
       step: 'Slots',
       draftWorkouts,
+      editedDayNumbers: state.editedDayNumbers,
     });
   }
 
   return state;
+}
+
+/**
+ * Retreats from Slots back to Budget with the draft and its edit marks
+ * intact, so rethinking emphasis never restarts the wizard. Re-advancing
+ * from Budget regenerates only the days without user edits. Setup and
+ * Budget are already as far back as the flow goes — the call is a no-op
+ * there.
+ */
+export function retreatMesocycleBuilderStep(
+  state: MesocycleBuilderState
+): MesocycleBuilderState {
+  if (state.step !== 'Slots') {
+    return state;
+  }
+  return assembleMesocycleBuilderState({ ...state, step: 'Budget' });
+}
+
+export interface RegenerateMesocycleBuilderDayInput {
+  readonly dayNumber: number;
+}
+
+/**
+ * Opts one edited day back into the current plan: the day's slots are
+ * replaced by the canonical generation for the current Muscle Priorities
+ * (auto-filled through the active Equipment Profile), the day leaves the
+ * edited list, and every other day keeps its slots exactly as they are.
+ * Returns the input state unchanged when the day does not exist.
+ */
+export function regenerateMesocycleBuilderDay(
+  state: MesocycleBuilderState,
+  input: RegenerateMesocycleBuilderDayInput
+): MesocycleBuilderState {
+  const targetDay = state.draftWorkouts.find(
+    (day) => day.dayNumber === input.dayNumber
+  );
+  if (!targetDay) {
+    return state;
+  }
+
+  const freshDay = generateFilledDraft(state).find(
+    (day) => day.dayNumber === input.dayNumber
+  );
+  if (!freshDay) {
+    return state;
+  }
+
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts: state.draftWorkouts.map((day) =>
+      day.dayNumber === input.dayNumber ? freshDay : day
+    ),
+    editedDayNumbers: state.editedDayNumbers.filter(
+      (dayNumber) => dayNumber !== input.dayNumber
+    ),
+  });
 }
 
 export function getMesocycleBuilderExerciseChoices(
@@ -333,12 +456,22 @@ export function removeMesocycleBuilderExerciseSlot(
   state: MesocycleBuilderState,
   input: MesocycleBuilderSlotRef
 ): MesocycleBuilderState {
-  return assembleMesocycleBuilderState({
-    ...state,
-    draftWorkouts: removeExerciseSlotFromDraftWorkout(state.draftWorkouts, {
+  const draftWorkouts = removeExerciseSlotFromDraftWorkout(
+    state.draftWorkouts,
+    {
       dayNumber: input.dayNumber,
       slotId: input.slotId,
-    }),
+    }
+  );
+  // A no-op removal (missing day or slot) returns the same draft and
+  // leaves the day's edit state untouched.
+  const changed = draftWorkouts !== state.draftWorkouts;
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts,
+    editedDayNumbers: changed
+      ? markDayEdited(state.editedDayNumbers, input.dayNumber)
+      : state.editedDayNumbers,
   });
 }
 
@@ -355,14 +488,18 @@ export function addMesocycleBuilderExerciseSlot(
   state: MesocycleBuilderState,
   input: AddMesocycleBuilderExerciseSlotInput
 ): MesocycleBuilderState {
+  const draftWorkouts = appendExerciseSlotToDraftWorkout(state.draftWorkouts, {
+    dayNumber: input.dayNumber,
+    exerciseId: input.exerciseId,
+    exercises: state.exercises,
+  });
+  const changed = draftWorkouts !== state.draftWorkouts;
   return assembleMesocycleBuilderState({
     ...state,
-    draftWorkouts: appendExerciseSlotToDraftWorkout(state.draftWorkouts, {
-      dayNumber: input.dayNumber,
-      exerciseId: input.exerciseId,
-      exercises: state.exercises,
-      musclePriorities: state.musclePriorities,
-    }),
+    draftWorkouts,
+    editedDayNumbers: changed
+      ? markDayEdited(state.editedDayNumbers, input.dayNumber)
+      : state.editedDayNumbers,
   });
 }
 
@@ -370,14 +507,21 @@ export function replaceMesocycleBuilderSlotExercise(
   state: MesocycleBuilderState,
   input: ReplaceMesocycleBuilderSlotExerciseInput
 ): MesocycleBuilderState {
+  const draftWorkouts = replaceExerciseInDraftSlot(state.draftWorkouts, {
+    dayNumber: input.dayNumber,
+    slotId: input.slotId,
+    newExerciseId: input.exerciseId,
+    exercises: state.exercises,
+  });
+  // Replacing with the Exercise already in the slot is a no-op and does
+  // not mark the day edited.
+  const changed = draftWorkouts !== state.draftWorkouts;
   return assembleMesocycleBuilderState({
     ...state,
-    draftWorkouts: replaceExerciseInDraftSlot(state.draftWorkouts, {
-      dayNumber: input.dayNumber,
-      slotId: input.slotId,
-      newExerciseId: input.exerciseId,
-      exercises: state.exercises,
-    }),
+    draftWorkouts,
+    editedDayNumbers: changed
+      ? markDayEdited(state.editedDayNumbers, input.dayNumber)
+      : state.editedDayNumbers,
   });
 }
 
@@ -390,12 +534,21 @@ export function reorderMesocycleBuilderExerciseSlots(
   state: MesocycleBuilderState,
   input: ReorderMesocycleBuilderExerciseSlotsInput
 ): MesocycleBuilderState {
-  return assembleMesocycleBuilderState({
-    ...state,
-    draftWorkouts: reorderExerciseSlotsInDraftWorkout(state.draftWorkouts, {
+  const draftWorkouts = reorderExerciseSlotsInDraftWorkout(
+    state.draftWorkouts,
+    {
       dayNumber: input.dayNumber,
       orderedSlotIds: input.orderedSlotIds,
-    }),
+    }
+  );
+  // A reorder that already matches the current order is a no-op.
+  const changed = draftWorkouts !== state.draftWorkouts;
+  return assembleMesocycleBuilderState({
+    ...state,
+    draftWorkouts,
+    editedDayNumbers: changed
+      ? markDayEdited(state.editedDayNumbers, input.dayNumber)
+      : state.editedDayNumbers,
   });
 }
 

@@ -1,4 +1,5 @@
 import {
+  calculateMuscleVolumeTrajectory,
   DraftScheduledWorkout,
   EquipmentType,
   Exercise,
@@ -213,15 +214,65 @@ export const MUSCLE_PRIORITY_SEGMENT_OPTIONS: readonly MusclePriority[] = [
 export interface MusclePriorityRow {
   readonly muscleGroup: MuscleGroup;
   readonly priority: MusclePriority;
+  /**
+   * The week-by-week set arc this priority buys for this muscle, e.g.
+   * "6 → 8 → 10 sets/wk, deload 5" — what the Budget step shows under
+   * the row so the levels visibly differ at selection time.
+   */
+  readonly trajectoryLabel: string;
+}
+
+/**
+ * The trajectory text for one muscle at one priority for a block of the
+ * given length: the Week-1 seed, the per-priority ramp across the
+ * accumulation weeks, and the final Deload week's rounded half. Muscles
+ * that hold flat (Maintain never ramps) read "holds N sets/wk" instead
+ * of a repeated arrow chain.
+ */
+export function getMusclePriorityTrajectoryLabel(
+  muscleGroup: MuscleGroup,
+  priority: MusclePriority,
+  microcycleCount: number
+): string {
+  const trajectory = calculateMuscleVolumeTrajectory(
+    muscleGroup,
+    priority,
+    microcycleCount
+  );
+  const accumulationSets = trajectory
+    .filter((point) => !point.isDeload)
+    .map((point) => point.targetSets);
+  const deloadSets =
+    trajectory.find((point) => point.isDeload)?.targetSets ?? null;
+
+  const first = accumulationSets[0] ?? 0;
+  const last = accumulationSets[accumulationSets.length - 1] ?? 0;
+  const accumulationLabel =
+    accumulationSets.length > 1 && first === last
+      ? `holds ${first} sets/wk`
+      : `${accumulationSets.join(' → ')} sets/wk`;
+
+  return deloadSets === null
+    ? accumulationLabel
+    : `${accumulationLabel}, deload ${deloadSets}`;
 }
 
 export function getMusclePriorityRows(
-  priorities: Readonly<Record<MuscleGroup, MusclePriority>>
+  priorities: Readonly<Record<MuscleGroup, MusclePriority>>,
+  microcycleCount: number
 ): readonly MusclePriorityRow[] {
-  return MUSCLE_GROUPS.map((muscleGroup) => ({
-    muscleGroup,
-    priority: priorities[muscleGroup] ?? 'Maintain',
-  }));
+  return MUSCLE_GROUPS.map((muscleGroup) => {
+    const priority = priorities[muscleGroup] ?? 'Maintain';
+    return {
+      muscleGroup,
+      priority,
+      trajectoryLabel: getMusclePriorityTrajectoryLabel(
+        muscleGroup,
+        priority,
+        microcycleCount
+      ),
+    };
+  });
 }
 
 export interface WizardStepTab {
@@ -231,9 +282,9 @@ export interface WizardStepTab {
 }
 
 /**
- * The wizard is forward-only in the engine: tabs are indicators, not
- * navigation. The Slots step is fully live — day-by-day Exercise Slot
- * editing — so the active tab only mirrors the engine's current step.
+ * Tabs are indicators, not navigation: the engine advances Setup → Budget
+ * → Slots and retreats Slots → Budget, but no tab ever jumps on its own.
+ * The active tab only mirrors the engine's current step.
  */
 export function getWizardStepTabs(
   step: MesocycleBuilderStepId
@@ -423,6 +474,33 @@ export function getSlotStepSlotCards(
 }
 
 export type SlotStepReplaceScope = PrimaryMuscleGroup | 'All';
+
+export interface SlotStepDayRegenerateControl {
+  readonly dayNumber: number;
+  /** Accessible label, e.g. "Regenerate Day 2 to the current plan". */
+  readonly label: string;
+}
+
+/**
+ * The per-day regenerate control offered on an edited day: regeneration
+ * preserves edited days, so the only way an edited day rejoins the
+ * current plan is to opt back in explicitly. Null when the day is not
+ * edited (or does not exist) — untouched days already carry the plan.
+ */
+export function getSlotStepDayRegenerateControl(
+  draftWorkouts: readonly DraftScheduledWorkout[],
+  editedDayNumbers: readonly number[],
+  dayNumber: number
+): SlotStepDayRegenerateControl | null {
+  const dayExists = draftWorkouts.some((day) => day.dayNumber === dayNumber);
+  if (!dayExists || !editedDayNumbers.includes(dayNumber)) {
+    return null;
+  }
+  return {
+    dayNumber,
+    label: `Regenerate Day ${dayNumber} to the current plan`,
+  };
+}
 
 /**
  * Quick-pick chips rendered directly on an empty slot card before the

@@ -868,9 +868,9 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     const mesoRepo1 = new SqliteMesocycleRepository(db);
 
     const priorities = getDefaultMusclePriorities('Maintain', {
-      Quads: 'Emphasize', // MEV = 8, MAV = 12, MRV = 16
-      Hamstrings: 'Grow', // MEV = 6, MAV = 10, MRV = 14
-      Calves: 'Maintain', // MV = 6
+      Quads: 'Emphasize', // MEV point 6, MAV point 6, MRV point 14
+      Hamstrings: 'Grow', // MEV point 4, MAV point 4, MRV point 8
+      Calves: 'Maintain', // MV point 4
     });
 
     // High Bar Back Squat: Primary = Quads, Secondary = ['Glutes']
@@ -1015,10 +1015,10 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
       3,
       SEEDED_EXERCISES
     );
-    // Quads: 4 Squat + 4 Hack Squat = 8 direct sets (MEV_to_MAV), Glutes (secondary on Squat & Hack Squat) = 0 sets!
+    // Quads: 4 Squat + 4 Hack Squat = 8 direct sets (MAV_to_MRV under the RP-2024 landmarks: MAV point 6), Glutes (secondary on Squat & Hack Squat) = 0 sets!
     expect(w3VolumeReport.byMuscleGroup.Quads.completedDirectSets).toBe(8);
     expect(w3VolumeReport.byMuscleGroup.Quads.completedVolumeZone).toBe(
-      'MEV_to_MAV'
+      'MAV_to_MRV'
     );
     expect(w3VolumeReport.byMuscleGroup.Glutes.completedDirectSets).toBe(0);
     expect(w3VolumeReport.byMuscleGroup.Glutes.scheduledDirectSets).toBe(0);
@@ -1062,11 +1062,12 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     expect(activeMeso?.id).toBe(block3.id);
 
     // Verify Block #3 Week 1 SetRow Prescriptions carried forward Week 3 non-deload weights (225x8, 130x12, 315x10) and ignored Week 4 Deload (155x8, 90x12)!
+    // Week 1 set counts reset to the RP-2024 landmark seeds (Quads Emphasize 6 split 3 + 3 across Squat and Hack Squat).
     const b3W1D1Slots = activeMeso!.microcycles[0].workouts[0].exerciseSlots;
     const b3W1D2Slots = activeMeso!.microcycles[0].workouts[1].exerciseSlots;
 
     expect(b3W1D1Slots[0].exerciseId).toBe(squat.id);
-    expect(b3W1D1Slots[0].setRows.length).toBe(4);
+    expect(b3W1D1Slots[0].setRows.length).toBe(3);
     expect(b3W1D1Slots[0].setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 225,
@@ -1074,7 +1075,7 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     });
 
     expect(b3W1D1Slots[1].exerciseId).toBe(legCurl.id);
-    expect(b3W1D1Slots[1].setRows.length).toBe(6);
+    expect(b3W1D1Slots[1].setRows.length).toBe(3);
     expect(b3W1D1Slots[1].setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 130,
@@ -1082,7 +1083,7 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     });
 
     expect(b3W1D2Slots[0].exerciseId).toBe(hackSquat.id);
-    expect(b3W1D2Slots[0].setRows.length).toBe(4);
+    expect(b3W1D2Slots[0].setRows.length).toBe(3);
     expect(b3W1D2Slots[0].setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 315,

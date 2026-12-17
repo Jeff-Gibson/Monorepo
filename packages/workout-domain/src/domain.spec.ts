@@ -3,6 +3,8 @@ import {
   MUSCLE_GROUPS,
   EQUIPMENT_TYPES,
   DEFAULT_VOLUME_LANDMARKS,
+  DraftScheduledWorkout,
+  MuscleGroup,
   SEEDED_EXERCISES,
   filterExercises,
   createCustomExercise,
@@ -13,6 +15,14 @@ import {
   validateRecoveryBudget,
   calculateRirSchedule,
   getWeek1TargetDirectSets,
+  WEEK1_SETS_PER_EXERCISE,
+  calculateDeloadSetCount,
+  getWeek1ExerciseCount,
+  MUSCLE_PRIORITY_WEEKLY_SET_DELTAS,
+  MAX_EMPHASIZED_FREQUENCY_DAYS_PER_WEEK,
+  calculateVolumeRampCeiling,
+  calculateMuscleVolumeTrajectory,
+  PRIORITIZED_VOLUME_CEILINGS,
   generateDraftWorkoutSchedule,
   autoFillExerciseSlots,
   removeExerciseSlotFromDraftWorkout,
@@ -87,36 +97,40 @@ describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
     ]);
 
     expect(DEFAULT_VOLUME_LANDMARKS.Chest).toEqual({
-      mv: 6,
-      mev: 10,
-      mav: 14,
-      mrv: 18,
+      mv: 4,
+      mev: 6,
+      mav: 6,
+      mrv: 16,
     });
     expect(DEFAULT_VOLUME_LANDMARKS.Quads).toEqual({
-      mv: 6,
-      mev: 8,
-      mav: 12,
-      mrv: 16,
+      mv: 4,
+      mev: 6,
+      mav: 6,
+      mrv: 14,
     });
     expect(DEFAULT_VOLUME_LANDMARKS.Back).toEqual({
       mv: 6,
-      mev: 10,
-      mav: 14,
-      mrv: 18,
+      mev: 8,
+      mav: 8,
+      mrv: 20,
     });
     expect(DEFAULT_VOLUME_LANDMARKS['Side Delts']).toEqual({
       mv: 6,
-      mev: 10,
-      mav: 16,
-      mrv: 20,
+      mev: 8,
+      mav: 8,
+      mrv: 24,
     });
 
+    // Band-derived points stay monotone for zone classification. MAV may
+    // EQUAL MEV where the published bands touch (e.g. Chest MEV 4-6, MAV
+    // 6-16 — the adaptive zone starts the moment effectiveness does), but
+    // never precede it, and MRV stays strictly above MAV.
     for (const muscleGroup of MUSCLE_GROUPS) {
       const landmarks = DEFAULT_VOLUME_LANDMARKS[muscleGroup];
       expect(landmarks).toBeDefined();
       expect(landmarks.mv).toBeGreaterThanOrEqual(0);
       expect(landmarks.mev).toBeGreaterThanOrEqual(landmarks.mv);
-      expect(landmarks.mav).toBeGreaterThan(landmarks.mev);
+      expect(landmarks.mav).toBeGreaterThanOrEqual(landmarks.mev);
       expect(landmarks.mrv).toBeGreaterThan(landmarks.mav);
     }
   });
@@ -469,32 +483,32 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
     expect(() => calculateRirSchedule(9)).toThrow(/between 4 and 8/i);
   });
 
-  it('seeds Week 1 direct working set counts from Volume Landmarks (MV for Maintain, MEV for Grow/Emphasize), auto-fills slots by Equipment Profile, and materializes the full Mesocycle grid with 50% Deload sets and direct-set matrix summaries', () => {
+  it('seeds Week 1 direct working set counts from Volume Landmarks (MV band top for Maintain, MEV band top for Grow/Emphasize, closest multiple of three), auto-fills slots by Equipment Profile, and materializes the full Mesocycle grid with rounded-half Deload sets and direct-set matrix summaries', () => {
     const priorities = getDefaultMusclePriorities('Maintain', {
-      Chest: 'Emphasize', // MEV = 10
-      Quads: 'Emphasize', // MEV = 8
-      'Side Delts': 'Emphasize', // MEV = 10
-      Back: 'Grow', // MEV = 10
-      Hamstrings: 'Grow', // MEV = 6
-      Biceps: 'Maintain', // MV = 6
-      Triceps: 'Maintain', // MV = 6
-      Calves: 'Maintain', // MV = 6
-      'Rear Delts': 'Maintain', // MV = 4
-      Forearms: 'Maintain', // MV = 2
-      Glutes: 'Maintain', // MV = 0
-      'Front Delts': 'Maintain', // MV = 0
-      Traps: 'Maintain', // MV = 0
-      Abs: 'Maintain', // MV = 0
+      Chest: 'Emphasize', // MEV band top 6 -> seed 6
+      Quads: 'Emphasize', // MEV band top 6 -> seed 6
+      'Side Delts': 'Emphasize', // MEV band top 8 -> seed 9
+      Back: 'Grow', // MEV band top 8 -> seed 9
+      Hamstrings: 'Grow', // MEV band top 4 -> seed 3
+      Biceps: 'Maintain', // MV band top 8 -> seed 9
+      Triceps: 'Maintain', // MV band top 4 -> seed 3
+      Calves: 'Maintain', // MV band top 4 -> seed 3
+      'Rear Delts': 'Maintain', // MV band top 4 -> seed 3
+      Forearms: 'Maintain', // MV band top 4 -> seed 3
+      Glutes: 'Maintain', // MV band top 6 -> seed 6
+      'Front Delts': 'Maintain', // MV band top 2 -> seed 3
+      Traps: 'Maintain', // MV band top 4 -> seed 3
+      Abs: 'Maintain', // MV band top 4 -> seed 3
     });
 
-    expect(getWeek1TargetDirectSets('Chest', priorities.Chest)).toBe(10);
-    expect(getWeek1TargetDirectSets('Quads', priorities.Quads)).toBe(8);
-    expect(getWeek1TargetDirectSets('Back', priorities.Back)).toBe(10);
+    expect(getWeek1TargetDirectSets('Chest', priorities.Chest)).toBe(6);
+    expect(getWeek1TargetDirectSets('Quads', priorities.Quads)).toBe(6);
+    expect(getWeek1TargetDirectSets('Back', priorities.Back)).toBe(9);
     expect(getWeek1TargetDirectSets('Hamstrings', priorities.Hamstrings)).toBe(
-      6
+      3
     );
-    expect(getWeek1TargetDirectSets('Biceps', priorities.Biceps)).toBe(6);
-    expect(getWeek1TargetDirectSets('Glutes', priorities.Glutes)).toBe(0);
+    expect(getWeek1TargetDirectSets('Biceps', priorities.Biceps)).toBe(9);
+    expect(getWeek1TargetDirectSets('Glutes', priorities.Glutes)).toBe(6);
 
     const restrictedProfile = createDefaultEquipmentProfile({
       availableEquipmentTypes: ['Barbell', 'Dumbbell', 'Bodyweight'],
@@ -613,27 +627,30 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
       { weekNumber: 5, targetRir: 4, isDeload: true },
     ]);
 
-    // Verify Week 1 direct sets per Primary Muscle Group match Volume Landmarks (MV for Maintain, MEV for Grow/Emphasize)
-    // and Secondary Muscle Groups contribute 0 direct sets (e.g. Front Delts, Glutes, Traps, Abs all stay at 0 even though Incline Press / Squat hit them as secondary)
+    // Verify Week 1 direct sets per Primary Muscle Group match the landmark
+    // seeds (MV band top for Maintain, MEV band top for Grow/Emphasize, closest
+    // multiple of three). Every muscle now carries direct work — Maintain no
+    // longer erases a muscle from the plan — and Secondary Muscle Groups still
+    // contribute 0 (each count below comes only from that muscle's own slots).
     const week1DirectSets = calculateWeeklyDirectSets(
       mesocycle.microcycles[0],
       SEEDED_EXERCISES
     );
     expect(week1DirectSets).toEqual({
-      Chest: 10,
-      Back: 10,
-      Quads: 8,
-      Hamstrings: 6,
-      Glutes: 0,
-      Calves: 6,
-      'Front Delts': 0,
-      'Side Delts': 10,
-      'Rear Delts': 4,
-      Biceps: 6,
-      Triceps: 6,
-      Traps: 0,
-      Forearms: 2,
-      Abs: 0,
+      Chest: 6,
+      Back: 9,
+      Quads: 6,
+      Hamstrings: 3,
+      Glutes: 6,
+      Calves: 3,
+      'Front Delts': 3,
+      'Side Delts': 9,
+      'Rear Delts': 3,
+      Biceps: 9,
+      Triceps: 3,
+      Traps: 3,
+      Forearms: 3,
+      Abs: 3,
     });
 
     // Verify Week 1 unseeded SetRow prescriptions have targetRir = 3, targetLoad = null, targetReps = null
@@ -653,7 +670,8 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
       }
     }
 
-    // Verify Week 5 Deload reduces working sets by ~50% per slot and prescribes 4 RIR
+    // Verify Week 5 Deload cuts every slot to a rounded half of its Week-1
+    // sets (a 3-set Exercise deloads at 2) and prescribes 4 RIR
     const week1TotalSets = mesocycle.microcycles[0].workouts.reduce(
       (sum, w) =>
         sum + w.exerciseSlots.reduce((s, slot) => s + slot.setRows.length, 0),
@@ -667,16 +685,14 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
         sum + w.exerciseSlots.reduce((s, slot) => s + slot.setRows.length, 0),
       0
     );
-    expect(deloadTotalSets).toBeLessThanOrEqual(
-      Math.ceil(week1TotalSets * 0.6)
-    );
-    expect(deloadTotalSets).toBeGreaterThanOrEqual(
-      Math.floor(week1TotalSets * 0.4)
-    );
+    // Every Week-1 slot holds exactly 3 sets, so the Deload grid holds
+    // exactly two thirds as many set rows — a real half per Exercise
+    // (calculateDeloadSetCount(3) === 2), not a two-thirds cut.
+    expect(deloadTotalSets).toBe(Math.round(week1TotalSets * (2 / 3)));
 
     for (const workout of deloadMicrocycle.workouts) {
       for (const slot of workout.exerciseSlots) {
-        expect(slot.setRows.length).toBeGreaterThanOrEqual(1);
+        expect(slot.setRows.length).toBe(2);
         for (const setRow of slot.setRows) {
           expect(setRow.prescription.targetRir).toBe(4);
         }
@@ -697,8 +713,8 @@ describe('Seam 1: Mesocycle Builder, Recovery Budget, RIR Schedule & Materialize
     expect(matrixSummary.rows.length).toBe(4); // 4 days
     expect(matrixSummary.rows[0].cells.length).toBe(5); // 5 weeks
     expect(matrixSummary.rows[0].cells[0].isNext).toBe(true);
-    expect(matrixSummary.weeklyDirectSetsByWeek[1].Chest).toBe(10);
-    expect(matrixSummary.weeklyDirectSetsByWeek[1]['Front Delts']).toBe(0);
+    expect(matrixSummary.weeklyDirectSetsByWeek[1].Chest).toBe(6);
+    expect(matrixSummary.weeklyDirectSetsByWeek[1]['Front Delts']).toBe(3);
   });
 });
 
@@ -1844,8 +1860,8 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
     ).toBe(0);
 
     // 5. CRITICAL SPEC INVARIANT: Seeded population MRV NEVER hard-clamps upward volume progression!
-    // Create a Mesocycle where Chest (Emphasize, seeded population MRV = 18 sets/wk) is already at 18 sets/wk in Week 1
-    // (two Chest slots of 9 sets each = 18 sets/wk = DEFAULT_VOLUME_LANDMARKS.Chest.mrv),
+    // Create a Mesocycle where Chest (Emphasize, seeded population MRV = 16 sets/wk) already sits at 18 sets/wk in Week 1
+    // (two Chest slots of 9 sets each = 18 sets/wk > DEFAULT_VOLUME_LANDMARKS.Chest.mrv = 16),
     // and Calves (Maintain) has a 1-set ExerciseSlot to verify the 1-set floor on -1 reduction,
     // and Side Delts (Grow) has a light isolation Exercise (Bayesian Cable Lateral Raise, minLoadIncrement = 2.5 lbs, workingLoad = 30 lbs -> 8.33% > 7.5% -> +1 rep progression).
     const priorities = getDefaultMusclePriorities('Maintain', {
@@ -1923,8 +1939,8 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
       now: '2026-07-10T08:00:00.000Z',
     });
 
-    // Verify Week 1 Chest weekly direct sets start at 18 (which equals DEFAULT_VOLUME_LANDMARKS.Chest.mrv = 18)
-    expect(DEFAULT_VOLUME_LANDMARKS.Chest.mrv).toBe(18);
+    // Verify Week 1 Chest weekly direct sets start at 18 (already above DEFAULT_VOLUME_LANDMARKS.Chest.mrv = 16)
+    expect(DEFAULT_VOLUME_LANDMARKS.Chest.mrv).toBe(16);
     expect(
       calculateWeeklyDirectSets(meso.microcycles[0], SEEDED_EXERCISES).Chest
     ).toBe(18);
@@ -1969,7 +1985,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
     // Final working SetRow is completed and biofeedback is not yet logged -> needsPostExerciseBiofeedbackPrompt is true!
     expect(needsPostExerciseBiofeedbackPrompt(benchSlotAfterSets)).toBe(true);
 
-    // Preview engine forecast before saving: soreness=1, jointPain=0, pump=1, workload=1 on Emphasize -> +2 sets (9 -> 11 sets, total Chest sets 20 > 18 MRV!) and 205 lbs x 8 @ 2 RIR
+    // Preview engine forecast before saving: soreness=1, jointPain=0, pump=1, workload=1 on Emphasize -> +2 sets (9 -> 11 sets, total Chest sets 20 > 16 MRV!) and 205 lbs x 8 @ 2 RIR
     const benchForecast = previewNextWeekAutoregulation(meso, {
       workoutId: w1d1.id,
       exerciseSlotId: benchSlotAfterSets.id,
@@ -2006,7 +2022,7 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
     });
     expect(needsPostExerciseBiofeedbackPrompt(benchSlotW1Saved)).toBe(false);
 
-    // Verify Week 2 Barbell Bench Press slot now has 11 working sets (9 + 2 = 11), pushing Week 2 Chest direct sets to 20 sets/wk (> 18 static MRV!)
+    // Verify Week 2 Barbell Bench Press slot now has 11 working sets (9 + 2 = 11), pushing Week 2 Chest direct sets to 20 sets/wk (> 16 static MRV!)
     const benchSlotW2 = meso.microcycles[1].workouts[0].exerciseSlots[0];
     const activeBenchRowsW2 = benchSlotW2.setRows.filter(
       (sr) => sr.deletedAt === null
@@ -2093,12 +2109,12 @@ describe('Seam 1: Slice 4 (JEF-8) — Pre-Exercise Soreness, Post-Exercise Biofe
 describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progression, Biofeedback Trends & Mesocycle Rollover', () => {
   it('computes Weekly Direct Sets vs. Volume Landmarks across all 14 Muscle Groups with strict 1:1 PrimaryMuscleGroup accounting (0 SecondaryMuscleGroup contribution) and classifies volume zones including AboveMRV', () => {
     const priorities = getDefaultMusclePriorities('Maintain', {
-      Chest: 'Emphasize', // MV: 6, MEV: 10, MAV: 14, MRV: 18
-      Quads: 'Emphasize', // MV: 6, MEV: 8, MAV: 12, MRV: 16
-      Back: 'Grow', // MV: 6, MEV: 10, MAV: 14, MRV: 18
-      Hamstrings: 'Grow', // MV: 4, MEV: 6, MAV: 10, MRV: 14
-      Biceps: 'Maintain', // MV: 6, MEV: 8, MAV: 12, MRV: 16
-      Calves: 'Maintain', // MV: 6, MEV: 8, MAV: 12, MRV: 16
+      Chest: 'Emphasize', // MV: 4, MEV: 6, MAV: 6, MRV: 16
+      Quads: 'Emphasize', // MV: 4, MEV: 6, MAV: 6, MRV: 14
+      Back: 'Grow', // MV: 6, MEV: 8, MAV: 8, MRV: 20
+      Hamstrings: 'Grow', // MV: 2, MEV: 4, MAV: 4, MRV: 8
+      Biceps: 'Maintain', // MV: 8, MEV: 10, MAV: 14, MRV: 20
+      Calves: 'Maintain', // MV: 4, MEV: 6, MAV: 6, MRV: 16
     });
 
     // Incline Dumbbell Bench Press: Primary = Chest, Secondary = ['Front Delts', 'Triceps']
@@ -2137,7 +2153,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
               orderIndex: 1,
               muscleGroup: 'Chest',
               exerciseId: inclineDb.id,
-              week1SetCount: 20, // 20 direct sets -> AboveMRV (Chest MRV = 18)
+              week1SetCount: 20, // 20 direct sets -> AboveMRV (Chest MRV = 16)
               deloadSetCount: 10,
             },
             {
@@ -2145,7 +2161,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
               orderIndex: 2,
               muscleGroup: 'Quads',
               exerciseId: squat.id,
-              week1SetCount: 15, // 15 direct sets -> MAV_to_MRV (Quads MAV=12, MRV=16)
+              week1SetCount: 15, // 15 direct sets -> AboveMRV (Quads MRV = 14)
               deloadSetCount: 7,
             },
             {
@@ -2153,7 +2169,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
               orderIndex: 3,
               muscleGroup: 'Back',
               exerciseId: latPulldown.id,
-              week1SetCount: 11, // 11 direct sets -> MEV_to_MAV (Back MEV=10, MAV=14)
+              week1SetCount: 11, // 11 direct sets -> MAV_to_MRV (Back MAV=8, MRV=20)
               deloadSetCount: 5,
             },
           ],
@@ -2167,7 +2183,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
               orderIndex: 1,
               muscleGroup: 'Hamstrings',
               exerciseId: legCurl.id,
-              week1SetCount: 5, // 5 direct sets -> MV_to_MEV (Hamstrings MV=4, MEV=6)
+              week1SetCount: 5, // 5 direct sets -> MAV_to_MRV (Hamstrings MAV=4, MRV=8)
               deloadSetCount: 2,
             },
             {
@@ -2175,7 +2191,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
               orderIndex: 2,
               muscleGroup: 'Calves',
               exerciseId: calfRaise.id,
-              week1SetCount: 4, // 4 direct sets -> BelowMV (Calves MV=6)
+              week1SetCount: 4, // 4 direct sets -> MV_to_MEV (Calves MV=4, MEV=6)
               deloadSetCount: 2,
             },
           ],
@@ -2213,53 +2229,53 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     expect(report.byMuscleGroup.Chest).toMatchObject({
       muscleGroup: 'Chest',
       musclePriority: 'Emphasize',
-      landmarks: { mv: 6, mev: 10, mav: 14, mrv: 18 },
+      landmarks: { mv: 4, mev: 6, mav: 6, mrv: 16 },
       scheduledDirectSets: 20,
       completedDirectSets: 14,
       scheduledVolumeZone: 'AboveMRV',
       completedVolumeZone: 'MAV_to_MRV',
     });
 
-    // Quads: 15 scheduled & 15 completed -> MAV_to_MRV
+    // Quads: 15 scheduled & 15 completed -> AboveMRV
     expect(report.byMuscleGroup.Quads).toMatchObject({
       muscleGroup: 'Quads',
       musclePriority: 'Emphasize',
-      landmarks: { mv: 6, mev: 8, mav: 12, mrv: 16 },
+      landmarks: { mv: 4, mev: 6, mav: 6, mrv: 14 },
       scheduledDirectSets: 15,
       completedDirectSets: 15,
-      scheduledVolumeZone: 'MAV_to_MRV',
-      completedVolumeZone: 'MAV_to_MRV',
+      scheduledVolumeZone: 'AboveMRV',
+      completedVolumeZone: 'AboveMRV',
     });
 
-    // Back: 11 scheduled, 0 completed -> scheduled MEV_to_MAV, completed BelowMV
+    // Back: 11 scheduled, 0 completed -> scheduled MAV_to_MRV, completed BelowMV
     expect(report.byMuscleGroup.Back).toMatchObject({
       muscleGroup: 'Back',
       musclePriority: 'Grow',
-      landmarks: { mv: 6, mev: 10, mav: 14, mrv: 18 },
+      landmarks: { mv: 6, mev: 8, mav: 8, mrv: 20 },
       scheduledDirectSets: 11,
       completedDirectSets: 0,
-      scheduledVolumeZone: 'MEV_to_MAV',
+      scheduledVolumeZone: 'MAV_to_MRV',
       completedVolumeZone: 'BelowMV',
     });
 
-    // Hamstrings: 5 scheduled -> MV_to_MEV (MV=4, MEV=6)
+    // Hamstrings: 5 scheduled -> MAV_to_MRV (MAV=4, MRV=8)
     expect(report.byMuscleGroup.Hamstrings).toMatchObject({
       muscleGroup: 'Hamstrings',
       musclePriority: 'Grow',
-      landmarks: { mv: 4, mev: 6, mav: 10, mrv: 14 },
+      landmarks: { mv: 2, mev: 4, mav: 4, mrv: 8 },
       scheduledDirectSets: 5,
       completedDirectSets: 0,
-      scheduledVolumeZone: 'MV_to_MEV',
+      scheduledVolumeZone: 'MAV_to_MRV',
     });
 
-    // Calves: 4 scheduled -> BelowMV (MV=6)
+    // Calves: 4 scheduled -> MV_to_MEV (MV=4, MEV=6)
     expect(report.byMuscleGroup.Calves).toMatchObject({
       muscleGroup: 'Calves',
       musclePriority: 'Maintain',
-      landmarks: { mv: 6, mev: 8, mav: 12, mrv: 16 },
+      landmarks: { mv: 4, mev: 6, mav: 6, mrv: 16 },
       scheduledDirectSets: 4,
       completedDirectSets: 0,
-      scheduledVolumeZone: 'BelowMV',
+      scheduledVolumeZone: 'MV_to_MEV',
     });
 
     // Secondary Muscle Groups of Incline DB Press (Front Delts, Triceps), Squat (Glutes), and Lat Pulldown (Biceps, Rear Delts)
@@ -2600,9 +2616,9 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
 
   it('rolls over or clones a Mesocycle into a new training block that carries forward learned working weights and reps from the most recent non-deload working sets into Week 1 Prescriptions while resetting Week 1 set volume to Volume Landmarks and ignoring Deload reductions', () => {
     const priorities = getDefaultMusclePriorities('Maintain', {
-      Quads: 'Emphasize', // MEV = 8
-      Hamstrings: 'Grow', // MEV = 6
-      Calves: 'Maintain', // MV = 6
+      Quads: 'Emphasize', // MEV band top 6 -> seed 6
+      Hamstrings: 'Grow', // MEV band top 4 -> seed 3
+      Calves: 'Maintain', // MV band top 4 -> seed 3
     });
 
     const squat = SEEDED_EXERCISES.find(
@@ -2760,14 +2776,15 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     expect(block3.workoutsPerWeek).toBe(2);
     expect(block3.microcycleCount).toBe(4);
 
-    // Week 1 set counts in Block #3 reset to starting Volume Landmarks (Quads MEV = 8 split 4 + 4 across Day 1 Squat and Day 2 Hack Squat, NOT Week 3's ramped 6 sets on Squat!)
+    // Week 1 set counts in Block #3 reset to the landmark seeds (Quads Emphasize seeds at 6
+    // split 3 + 3 across Day 1 Squat and Day 2 Hack Squat, NOT Week 3's ramped 6 sets on Squat!)
     const b3W1D1SquatSlot = block3.microcycles[0].workouts[0].exerciseSlots[0];
     const b3W1D1CurlSlot = block3.microcycles[0].workouts[0].exerciseSlots[1];
     const b3W1D2HackSlot = block3.microcycles[0].workouts[1].exerciseSlots[0];
     const b3W1D2CalfSlot = block3.microcycles[0].workouts[1].exerciseSlots[1];
 
     expect(b3W1D1SquatSlot.exerciseId).toBe(squat.id);
-    expect(b3W1D1SquatSlot.setRows.length).toBe(4);
+    expect(b3W1D1SquatSlot.setRows.length).toBe(3);
     expect(b3W1D1SquatSlot.setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 225, // Carried forward from Week 3 non-deload (ignored Week 4 deload 155 lbs!)
@@ -2775,7 +2792,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     });
 
     expect(b3W1D1CurlSlot.exerciseId).toBe(legCurl.id);
-    expect(b3W1D1CurlSlot.setRows.length).toBe(6);
+    expect(b3W1D1CurlSlot.setRows.length).toBe(3);
     expect(b3W1D1CurlSlot.setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 130, // Carried forward from Week 3 non-deload (ignored Week 4 deload 90 lbs!)
@@ -2783,7 +2800,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
     });
 
     expect(b3W1D2HackSlot.exerciseId).toBe(hackSquat.id);
-    expect(b3W1D2HackSlot.setRows.length).toBe(4);
+    expect(b3W1D2HackSlot.setRows.length).toBe(3);
     expect(b3W1D2HackSlot.setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: 315,
@@ -2792,7 +2809,7 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
 
     // Calves had no completed working sets in Block #2 (only an uncompleted row), so it stays unseeded in Week 1 of Block #3
     expect(b3W1D2CalfSlot.exerciseId).toBe(calfRaise.id);
-    expect(b3W1D2CalfSlot.setRows.length).toBe(6);
+    expect(b3W1D2CalfSlot.setRows.length).toBe(3);
     expect(b3W1D2CalfSlot.setRows[0].prescription).toEqual({
       targetRir: 3,
       targetLoad: null,
@@ -2818,11 +2835,11 @@ describe('Seam 1: Slice 5 (JEF-9) — Volume Landmarks Analytics, e1RM Progressi
 describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycle Draft Building', () => {
   it('removes an Exercise Slot from a draft Workout and leaves it out, compacting remaining slot order so the materialized plan drops that muscle work entirely (e.g. forearm work) while untouched days keep their volume', () => {
     const priorities = getDefaultMusclePriorities('Maintain', {
-      Chest: 'Emphasize', // MEV = 10
-      Quads: 'Emphasize', // MEV = 8
-      'Side Delts': 'Emphasize', // MEV = 10
-      Back: 'Grow', // MEV = 10
-      Hamstrings: 'Grow', // MEV = 6
+      Chest: 'Emphasize', // seed 6
+      Quads: 'Emphasize', // seed 6
+      'Side Delts': 'Emphasize', // seed 9
+      Back: 'Grow', // seed 9
+      Hamstrings: 'Grow', // seed 3
     });
 
     const draftSchedule = generateDraftWorkoutSchedule({
@@ -2835,10 +2852,13 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       exercises: SEEDED_EXERCISES,
     });
 
-    // Upper Body A (Day 1) holds one slot per upper-body Muscle Group, ending with Rear Delts (2 sets) and Forearms (2 sets)
+    // Upper Body A (Day 1) holds the upper-body Muscle Groups in generation
+    // order, with Grow Back spread 2 + 1 across the two Upper days and every
+    // slot carrying exactly 3 sets
     const upperBodyA = filledDraft.find((d) => d.label === 'Upper Body A')!;
     expect(upperBodyA.slots.map((s) => s.muscleGroup)).toEqual([
       'Chest',
+      'Back',
       'Back',
       'Side Delts',
       'Rear Delts',
@@ -2846,13 +2866,13 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       'Triceps',
       'Forearms',
     ]);
+    for (const slot of upperBodyA.slots) {
+      expect(slot.week1SetCount).toBe(3);
+      expect(slot.deloadSetCount).toBe(2);
+    }
 
-    // Rear Delt work is split across Upper Body A (Day 1) and Upper Body B (Day 3)
-    const upperBodyB = filledDraft.find((d) => d.label === 'Upper Body B')!;
+    // Rear Delt work lives in a single Day 1 slot under the new frequency rules
     const rearDeltSlotIdDay1 = upperBodyA.slots.find(
-      (s) => s.muscleGroup === 'Rear Delts'
-    )!.id;
-    const rearDeltSlotIdDay3 = upperBodyB.slots.find(
       (s) => s.muscleGroup === 'Rear Delts'
     )!.id;
     const forearmSlotId = upperBodyA.slots.find(
@@ -2866,7 +2886,7 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     });
     expect(missingSlotNoOp).toBe(filledDraft);
 
-    // The user removes rear delt work from the block, starting with the Day 1 slot: the slots after it compact to contiguous orderIndex
+    // The user removes rear delt work from the block: the slots after it compact to contiguous orderIndex
     const draftAfterRearDeltRemoval = removeExerciseSlotFromDraftWorkout(
       filledDraft,
       { dayNumber: 1, slotId: rearDeltSlotIdDay1 }
@@ -2879,17 +2899,18 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(upperAAfterRearDelt.slots.map((s) => s.muscleGroup)).toEqual([
       'Chest',
       'Back',
+      'Back',
       'Side Delts',
       'Biceps',
       'Triceps',
       'Forearms',
     ]);
     expect(upperAAfterRearDelt.slots.map((s) => s.orderIndex)).toEqual([
-      1, 2, 3, 4, 5, 6,
+      1, 2, 3, 4, 5, 6, 7,
     ]);
 
-    // The removal is pure: the original draft still holds all 7 slots
-    expect(upperBodyA.slots.length).toBe(7);
+    // The removal is pure: the original draft still holds all 8 slots
+    expect(upperBodyA.slots.length).toBe(8);
 
     // The user then drops forearm work entirely
     const draftAfterForearmRemoval = removeExerciseSlotFromDraftWorkout(
@@ -2903,32 +2924,31 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(upperAAfterForearm.slots.map((s) => s.muscleGroup)).toEqual([
       'Chest',
       'Back',
-      'Side Delts',
-      'Biceps',
-      'Triceps',
-    ]);
-    expect(upperAAfterForearm.slots.map((s) => s.orderIndex)).toEqual([
-      1, 2, 3, 4, 5,
-    ]);
-
-    // ...and finally the Day 3 Rear Delts slot, so no rear delt work survives in the block
-    const draftAfterAllRemovals = removeExerciseSlotFromDraftWorkout(
-      draftAfterForearmRemoval,
-      { dayNumber: 3, slotId: rearDeltSlotIdDay3 }
-    );
-
-    const upperBAfterRearDelt = draftAfterAllRemovals.find(
-      (d) => d.label === 'Upper Body B'
-    )!;
-    expect(upperBAfterRearDelt.slots.map((s) => s.muscleGroup)).toEqual([
-      'Chest',
       'Back',
       'Side Delts',
       'Biceps',
       'Triceps',
     ]);
-    expect(upperBAfterRearDelt.slots.map((s) => s.orderIndex)).toEqual([
-      1, 2, 3, 4, 5,
+    expect(upperAAfterForearm.slots.map((s) => s.orderIndex)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+
+    const draftAfterAllRemovals = draftAfterForearmRemoval;
+
+    const upperBAfterRemovals = draftAfterAllRemovals.find(
+      (d) => d.label === 'Upper Body B'
+    )!;
+    expect(upperBAfterRemovals.slots.map((s) => s.muscleGroup)).toEqual([
+      'Chest',
+      'Back',
+      'Front Delts',
+      'Side Delts',
+      'Biceps',
+      'Biceps',
+      'Traps',
+    ]);
+    expect(upperBAfterRemovals.slots.map((s) => s.orderIndex)).toEqual([
+      1, 2, 3, 4, 5, 6, 7,
     ]);
 
     // Untouched days keep their slots and the very same workout objects
@@ -2939,12 +2959,12 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       draftAfterAllRemovals
         .find((d) => d.dayNumber === 2)!
         .slots.map((s) => s.muscleGroup)
-    ).toEqual(['Quads', 'Hamstrings', 'Calves']);
+    ).toEqual(['Quads', 'Hamstrings', 'Glutes', 'Side Delts']);
     expect(
       draftAfterAllRemovals
         .find((d) => d.dayNumber === 4)!
         .slots.map((s) => s.muscleGroup)
-    ).toEqual(['Quads', 'Hamstrings', 'Calves']);
+    ).toEqual(['Quads', 'Glutes', 'Calves', 'Abs']);
 
     // Materialize the curated draft: user-removed slots never reach the plan in any week
     const mesocycle = createMaterializedMesocycle({
@@ -2973,24 +2993,27 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       expect(day1.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
         'Chest',
         'Back',
+        'Back',
         'Side Delts',
         'Biceps',
         'Triceps',
       ]);
       expect(day1.exerciseSlots.map((s) => s.orderIndex)).toEqual([
-        1, 2, 3, 4, 5,
+        1, 2, 3, 4, 5, 6,
       ]);
 
       const day3 = microcycle.workouts.find((w) => w.dayNumber === 3)!;
       expect(day3.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
         'Chest',
         'Back',
+        'Front Delts',
         'Side Delts',
         'Biceps',
-        'Triceps',
+        'Biceps',
+        'Traps',
       ]);
       expect(day3.exerciseSlots.map((s) => s.orderIndex)).toEqual([
-        1, 2, 3, 4, 5,
+        1, 2, 3, 4, 5, 6, 7,
       ]);
     }
 
@@ -3000,20 +3023,20 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       SEEDED_EXERCISES
     );
     expect(week1DirectSets).toEqual({
-      Chest: 10,
-      Back: 10,
-      Quads: 8,
-      Hamstrings: 6,
-      Glutes: 0,
-      Calves: 6,
-      'Front Delts': 0,
-      'Side Delts': 10,
+      Chest: 6,
+      Back: 9,
+      Quads: 6,
+      Hamstrings: 3,
+      Glutes: 6,
+      Calves: 3,
+      'Front Delts': 3,
+      'Side Delts': 9,
       'Rear Delts': 0,
-      Biceps: 6,
-      Triceps: 6,
-      Traps: 0,
+      Biceps: 9,
+      Triceps: 3,
+      Traps: 3,
       Forearms: 0,
-      Abs: 0,
+      Abs: 3,
     });
   });
 
@@ -3052,8 +3075,8 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
 
     // autoFillExerciseSlots assigned the first Forearms candidate to the slot
     expect(forearmSlot.exerciseId).toBe(barbellWristCurl.id);
-    expect(forearmSlot.week1SetCount).toBe(2);
-    expect(forearmSlot.deloadSetCount).toBe(1);
+    expect(forearmSlot.week1SetCount).toBe(3);
+    expect(forearmSlot.deloadSetCount).toBe(2);
 
     // Replacing with the Exercise already in the slot is a no-op returning the same draft
     const sameExerciseNoOp = replaceExerciseInDraftSlot(filledDraft, {
@@ -3103,8 +3126,8 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(slotAfterCrunch.exerciseId).toBe(cableCrunch.id);
     expect(slotAfterCrunch.muscleGroup).toBe('Abs');
     expect(slotAfterCrunch.orderIndex).toBe(forearmSlot.orderIndex);
-    expect(slotAfterCrunch.week1SetCount).toBe(2);
-    expect(slotAfterCrunch.deloadSetCount).toBe(1);
+    expect(slotAfterCrunch.week1SetCount).toBe(3);
+    expect(slotAfterCrunch.deloadSetCount).toBe(2);
 
     // Materialize the replaced draft: the slot keeps its tail position but now trains Abs
     const mesocycle = createMaterializedMesocycle({
@@ -3125,29 +3148,32 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(week1Day1.exerciseSlots.map((s) => s.muscleGroup)).toEqual([
       'Chest',
       'Back',
+      'Back',
       'Side Delts',
       'Rear Delts',
       'Biceps',
       'Triceps',
       'Abs',
     ]);
-    expect(week1Day1.exerciseSlots[6]).toMatchObject({
-      orderIndex: 7,
+    expect(week1Day1.exerciseSlots[7]).toMatchObject({
+      orderIndex: 8,
       muscleGroup: 'Abs',
       exerciseId: cableCrunch.id,
     });
-    expect(week1Day1.exerciseSlots[6].setRows.length).toBe(2);
+    expect(week1Day1.exerciseSlots[7].setRows.length).toBe(3);
 
-    // The slot’s 2 weekly sets now count as direct Ab sets instead of Forearm sets, while kept slots hold their volume
+    // The slot's 3 weekly sets now count as direct Ab sets instead of Forearm
+    // sets (joining the generator's own Abs slot on the Lower day), while
+    // kept slots hold their volume
     const week1DirectSets = calculateWeeklyDirectSets(
       mesocycle.microcycles[0],
       SEEDED_EXERCISES
     );
     expect(week1DirectSets.Forearms).toBe(0);
-    expect(week1DirectSets.Abs).toBe(2);
-    expect(week1DirectSets['Rear Delts']).toBe(4);
-    expect(week1DirectSets.Biceps).toBe(6);
-    expect(week1DirectSets.Chest).toBe(10);
+    expect(week1DirectSets.Abs).toBe(6);
+    expect(week1DirectSets['Rear Delts']).toBe(3);
+    expect(week1DirectSets.Biceps).toBe(9);
+    expect(week1DirectSets.Chest).toBe(6);
   });
 
   it('appends a chosen Exercise as a new slot at the end of the day with the inferred Muscle Group and standard set defaults, round-trips remove-then-re-add, and leaves a zero-slot Workout valid', () => {
@@ -3172,11 +3198,11 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     const cableCrunch = SEEDED_EXERCISES.find(
       (e) => e.name === 'Kneeling Cable Crunch'
     )!;
-    const expectedWeek1 = getWeek1TargetDirectSets(
-      cableCrunch.primaryMuscleGroup,
-      priorities[cableCrunch.primaryMuscleGroup] ?? 'Maintain'
-    );
-    const expectedDeload = Math.max(1, Math.floor(expectedWeek1 / 2));
+    // The standard per-Exercise Week-1 set count: every added slot prefills
+    // at exactly three sets regardless of muscle or priority, with a
+    // Deload count from the same rounding rule the generator uses.
+    const expectedWeek1 = WEEK1_SETS_PER_EXERCISE;
+    const expectedDeload = calculateDeloadSetCount(expectedWeek1);
 
     // Append lands at the end with the next orderIndex, leaving existing order untouched
     const dayOneBefore = filledDraft.find((d) => d.dayNumber === 1)!;
@@ -3184,7 +3210,6 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       dayNumber: 1,
       exerciseId: cableCrunch.id,
       exercises: SEEDED_EXERCISES,
-      musclePriorities: priorities,
     });
     expect(appended).not.toBe(filledDraft);
     const dayOneAfter = appended.find((d) => d.dayNumber === 1)!;
@@ -3212,7 +3237,6 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       dayNumber: 1,
       exerciseId: cableCrunch.id,
       exercises: SEEDED_EXERCISES,
-      musclePriorities: priorities,
     });
     const reAddedTail = reAdded.find((d) => d.dayNumber === 1)!.slots;
     const reAddedSlot = reAddedTail[reAddedTail.length - 1]!;
@@ -3271,9 +3295,7 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     ]!.workouts.find((w) => w.dayNumber === 1)!;
     const deloadTail =
       deloadDay1.exerciseSlots[deloadDay1.exerciseSlots.length - 1]!;
-    expect(deloadTail.setRows.length).toBe(
-      Math.max(1, Math.floor(expectedWeek1 / 2))
-    );
+    expect(deloadTail.setRows.length).toBe(expectedDeload);
   });
 
   it('carries added slots through Save into Today and through Clone Previous into the next block', () => {
@@ -3295,9 +3317,9 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       exercises: SEEDED_EXERCISES,
     });
 
-    // Chest is Emphasized (MEV = 10) so the added slot carries nonzero
-    // week-1 and deload set counts through Save — unlike an Abs slot at
-    // Maintain (MV = 0), which the generator's standard rule sets to 0.
+    // The added slot prefills at the standard per-Exercise Week-1 count —
+    // three sets with a rounded-half Deload — whatever the muscle or
+    // priority, so a user addition is predictable and easy to adjust.
     const addition = SEEDED_EXERCISES.find(
       (e) => e.name === 'Incline Dumbbell Bench Press'
     )!;
@@ -3306,7 +3328,6 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
       dayNumber: 1,
       exerciseId: addition.id,
       exercises: SEEDED_EXERCISES,
-      musclePriorities: priorities,
     });
 
     // Save: the added slot lands at the end of day 1 with week-1 set rows —
@@ -3332,14 +3353,14 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(savedTail.exerciseId).toBe(addition.id);
     expect(savedTail.muscleGroup).toBe(addition.primaryMuscleGroup);
     expect(savedTail.orderIndex).toBe(dayOneBefore.slots.length + 1);
-    expect(savedTail.setRows.length).toBe(10); // Chest MEV at Emphasize
+    expect(savedTail.setRows.length).toBe(3); // standard per-Exercise Week-1 count
     const savedDeloadDay1 = saved.microcycles[
       saved.microcycles.length - 1
     ]!.workouts.find((w) => w.dayNumber === 1)!;
     const savedDeloadTail =
       savedDeloadDay1.exerciseSlots[savedDeloadDay1.exerciseSlots.length - 1]!;
     expect(savedDeloadTail.exerciseId).toBe(addition.id);
-    expect(savedDeloadTail.setRows.length).toBe(5);
+    expect(savedDeloadTail.setRows.length).toBe(2); // rounded half of three
 
     // Clone Previous: the extracted draft schedule keeps the added slot at
     // the end of day 1, so the custom layout survives into the next block.
@@ -3509,6 +3530,267 @@ describe('Seam 1: Slice 6 (JEF-15) — User-Removable Exercise Slots in Mesocycl
     expect(today?.slots.map((s) => s.slot.exerciseId)).toEqual(
       dayOneFinal.slots.map((s) => s.exerciseId)
     );
+  });
+});
+
+describe('Seam 1: JEF-42 — RP-2024 Generation Laws: Seeds, Frequency, Deload, and Trajectory', () => {
+  it('seeds Week 1 at the closest multiple of three to the verified band tops, so targets are multiples of three, Exercise counts are whole, and no muscle vanishes at Maintain', () => {
+    // The verified seed table: week-1 weekly sets per priority level
+    // (Maintain / Grow = Emphasize; each Exercise carries three sets, so
+    // Exercises = sets / 3).
+    const expectedSeeds: Readonly<
+      Record<MuscleGroup, readonly [number, number]>
+    > = {
+      Chest: [3, 6],
+      Back: [6, 9],
+      Quads: [3, 6],
+      Hamstrings: [3, 3],
+      Glutes: [6, 9],
+      Calves: [3, 6],
+      'Front Delts': [3, 3],
+      'Side Delts': [6, 9],
+      'Rear Delts': [3, 3],
+      Biceps: [9, 9],
+      Triceps: [3, 6],
+      Traps: [3, 3],
+      Forearms: [3, 9],
+      Abs: [3, 3],
+    };
+
+    for (const muscle of MUSCLE_GROUPS) {
+      const [maintainSeed, growSeed] = expectedSeeds[muscle]!;
+
+      expect(getWeek1TargetDirectSets(muscle, 'Maintain')).toBe(maintainSeed);
+      expect(getWeek1TargetDirectSets(muscle, 'Grow')).toBe(growSeed);
+      expect(getWeek1TargetDirectSets(muscle, 'Emphasize')).toBe(growSeed);
+
+      // Targets are multiples of three and Exercise counts are whole
+      for (const priority of ['Maintain', 'Grow', 'Emphasize'] as const) {
+        const target = getWeek1TargetDirectSets(muscle, priority);
+        expect(target % WEEK1_SETS_PER_EXERCISE).toBe(0);
+        expect(Number.isInteger(getWeek1ExerciseCount(target))).toBe(true);
+      }
+
+      // No muscle vanishes: Maintain always seeds direct work
+      expect(
+        getWeek1TargetDirectSets(muscle, 'Maintain')
+      ).toBeGreaterThanOrEqual(WEEK1_SETS_PER_EXERCISE);
+    }
+
+    // Where Maintain and Grow coincide, that is deliberate: those
+    // published MV and MEV bands genuinely overlap for muscles fed
+    // heavily by indirect work. Differentiation is ramp-only.
+    expect(getWeek1TargetDirectSets('Hamstrings', 'Maintain')).toBe(
+      getWeek1TargetDirectSets('Hamstrings', 'Grow')
+    );
+    expect(getWeek1TargetDirectSets('Biceps', 'Grow')).toBe(
+      getWeek1TargetDirectSets('Biceps', 'Emphasize')
+    );
+  });
+
+  it('generates every suggested Exercise at exactly three sets with a rounded-half Deload count and honors every weekly seed', () => {
+    const priorities = getDefaultMusclePriorities('Emphasize');
+    const draft = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: priorities,
+    });
+
+    for (const day of draft) {
+      expect(day.slots.length).toBeGreaterThan(0);
+      for (const slot of day.slots) {
+        expect(slot.week1SetCount).toBe(WEEK1_SETS_PER_EXERCISE);
+        expect(slot.deloadSetCount).toBe(2);
+      }
+    }
+
+    // The deload rule is a real rounded half: 3 -> 2, 5 -> 3, 4 -> 2, 2 -> 1
+    expect(calculateDeloadSetCount(3)).toBe(2);
+    expect(calculateDeloadSetCount(5)).toBe(3);
+    expect(calculateDeloadSetCount(4)).toBe(2);
+    expect(calculateDeloadSetCount(2)).toBe(1);
+    expect(calculateDeloadSetCount(1)).toBe(1);
+
+    // An all-Emphasize Upper/Lower plan lands every muscle's weekly seed
+    const weeklySets = {} as Record<MuscleGroup, number>;
+    for (const muscle of MUSCLE_GROUPS) {
+      weeklySets[muscle] = 0;
+    }
+    for (const day of draft) {
+      for (const slot of day.slots) {
+        weeklySets[slot.muscleGroup] += slot.week1SetCount;
+      }
+    }
+    for (const muscle of MUSCLE_GROUPS) {
+      expect(weeklySets[muscle]).toBe(
+        getWeek1TargetDirectSets(muscle, 'Emphasize')
+      );
+    }
+  });
+
+  it('spreads an Emphasized muscle across at most three days — focus days first, then the least-loaded other days — while Grow and Maintain stay on their split focus days', () => {
+    // Push/Pull/Legs at three days: Chest Emphasize has one focus day
+    // (Push A), so its two Exercises spill onto the least-loaded other
+    // days rather than stacking a single session.
+    const pplPriorities = getDefaultMusclePriorities('Maintain', {
+      Chest: 'Emphasize',
+      Back: 'Grow',
+    });
+    const pplDraft = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 3,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'PushPullLegs',
+      musclePriorities: pplPriorities,
+    });
+
+    const daysHolding = (
+      draft: readonly DraftScheduledWorkout[],
+      muscle: MuscleGroup
+    ): number[] =>
+      draft
+        .filter((day) => day.slots.some((s) => s.muscleGroup === muscle))
+        .map((day) => day.dayNumber);
+
+    // Chest Emphasize reaches exactly two days, the Push focus day plus
+    // one least-loaded other day — never more than three, never one.
+    expect(daysHolding(pplDraft, 'Chest')).toHaveLength(2);
+    expect(daysHolding(pplDraft, 'Chest')).toContain(1);
+
+    // Grow Back stays on its focus day only (the Pull day), keeping the
+    // split's character unchanged.
+    expect(daysHolding(pplDraft, 'Back')).toEqual([2]);
+
+    // Full Body at six days: every day is a focus day, so an Emphasized
+    // muscle caps at three days even with six available — Biceps
+    // Emphasize (9 sets = 3 Exercises) uses exactly three, while Chest
+    // (6 sets = 2 Exercises) uses two.
+    const sixDayDraft = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 6,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'FullBody',
+      musclePriorities: getDefaultMusclePriorities('Maintain', {
+        Chest: 'Emphasize',
+        Biceps: 'Emphasize',
+      }),
+    });
+    expect(daysHolding(sixDayDraft, 'Chest')).toHaveLength(2);
+    expect(daysHolding(sixDayDraft, 'Biceps')).toHaveLength(
+      MAX_EMPHASIZED_FREQUENCY_DAYS_PER_WEEK
+    );
+
+    // Upper/Lower at four days: Maintain Chest keeps a single focus day
+    // while Emphasized Side Delts use both Upper days plus one
+    // least-loaded Lower day.
+    const ulDraft = generateDraftWorkoutSchedule({
+      workoutsPerWeek: 4,
+      startMethod: 'PrebuiltTemplate',
+      templateId: 'UpperLower',
+      musclePriorities: getDefaultMusclePriorities('Maintain', {
+        'Side Delts': 'Emphasize',
+      }),
+    });
+    expect(daysHolding(ulDraft, 'Chest')).toHaveLength(1);
+    expect(daysHolding(ulDraft, 'Chest')).toEqual([1]);
+    expect(daysHolding(ulDraft, 'Side Delts')).toHaveLength(
+      MAX_EMPHASIZED_FREQUENCY_DAYS_PER_WEEK
+    );
+
+    // No single day drowns in one muscle: the even spread keeps every
+    // day's slot count for any muscle within one of the others, and a
+    // six-set muscle never lands as one six-set Exercise.
+    const bicepsSlotCounts = ulDraft.map(
+      (day) => day.slots.filter((s) => s.muscleGroup === 'Biceps').length
+    );
+    const used = bicepsSlotCounts.filter((count) => count > 0);
+    expect(Math.max(...used) - Math.min(...used)).toBeLessThanOrEqual(1);
+    for (const day of ulDraft) {
+      for (const slot of day.slots) {
+        expect(slot.week1SetCount).toBe(WEEK1_SETS_PER_EXERCISE);
+      }
+    }
+  });
+
+  it('ramps weekly sets by priority (+0 Maintain, +1 Grow, +2 Emphasize) toward the MRV point for Grow and the prioritized ceiling for Emphasize, ending in a rounded-half Deload', () => {
+    expect(MUSCLE_PRIORITY_WEEKLY_SET_DELTAS).toEqual({
+      Maintain: 0,
+      Grow: 1,
+      Emphasize: 2,
+    });
+
+    // Ramp ceilings: Grow targets the normal MRV point; Emphasize targets
+    // the guides' prioritized MRV*P; Maintain holds its seed.
+    expect(calculateVolumeRampCeiling('Chest', 'Grow')).toBe(16);
+    expect(calculateVolumeRampCeiling('Chest', 'Emphasize')).toBe(24);
+    expect(calculateVolumeRampCeiling('Back', 'Emphasize')).toBe(26);
+    expect(calculateVolumeRampCeiling('Chest', 'Maintain')).toBe(
+      getWeek1TargetDirectSets('Chest', 'Maintain')
+    );
+
+    // The published priority bands are recorded for the muscles that
+    // publish them (Chest 16-24 / 24-32+, Back 20-26 / 26-34+, Side
+    // Delts 24-30 / 30-40+); every prioritized ceiling tops the normal one.
+    expect(PRIORITIZED_VOLUME_CEILINGS.Chest).toEqual({
+      prioritizedMav: 16,
+      prioritizedMrv: 24,
+    });
+    expect(PRIORITIZED_VOLUME_CEILINGS.Back).toEqual({
+      prioritizedMav: 20,
+      prioritizedMrv: 26,
+    });
+    expect(PRIORITIZED_VOLUME_CEILINGS['Side Delts']).toEqual({
+      prioritizedMav: 24,
+      prioritizedMrv: 30,
+    });
+    for (const muscle of MUSCLE_GROUPS) {
+      expect(
+        PRIORITIZED_VOLUME_CEILINGS[muscle].prioritizedMrv
+      ).toBeGreaterThan(DEFAULT_VOLUME_LANDMARKS[muscle].mrv);
+    }
+
+    // A 4-week Chest block: Emphasize visibly out-ramps Grow even though
+    // both seed week 1 identically at 6, and Maintain holds flat.
+    expect(
+      calculateMuscleVolumeTrajectory('Chest', 'Maintain', 4).map(
+        (p) => p.targetSets
+      )
+    ).toEqual([3, 3, 3, 2]);
+    expect(
+      calculateMuscleVolumeTrajectory('Chest', 'Grow', 4).map(
+        (p) => p.targetSets
+      )
+    ).toEqual([6, 7, 8, 4]);
+    expect(
+      calculateMuscleVolumeTrajectory('Chest', 'Emphasize', 4).map(
+        (p) => p.targetSets
+      )
+    ).toEqual([6, 8, 10, 5]);
+
+    // The Deload point closes the arc at half the last accumulation week,
+    // rounded, and carries the deload flag.
+    const emphasized = calculateMuscleVolumeTrajectory('Chest', 'Emphasize', 4);
+    expect(emphasized[3]).toEqual({
+      weekNumber: 4,
+      targetSets: 5,
+      isDeload: true,
+    });
+
+    // An 8-week Emphasized Back ramps two per week without reaching its
+    // prioritized ceiling of 26.
+    expect(
+      calculateMuscleVolumeTrajectory('Back', 'Emphasize', 8).map(
+        (p) => p.targetSets
+      )
+    ).toEqual([9, 11, 13, 15, 17, 19, 21, 11]);
+
+    // The ceiling genuinely caps a long ramp: Hamstrings Grow seeds at 3
+    // and would pass its MRV point (8) in week 7, so week 7 holds at 8
+    // and the Deload halves it.
+    expect(
+      calculateMuscleVolumeTrajectory('Hamstrings', 'Grow', 8).map(
+        (p) => p.targetSets
+      )
+    ).toEqual([3, 4, 5, 6, 7, 8, 8, 4]);
   });
 });
 
