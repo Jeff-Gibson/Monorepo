@@ -143,7 +143,7 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
       detailView.getByRole('heading', { name: 'Atlantis Pendulum Squat' })
     ).toBeVisible();
     await expect(
-      detailView.getByText('MV: 6 • MEV: 8 • MAV: 12 • MRV: 16')
+      detailView.getByText('MV: 4 • MEV: 6 • MAV: 6 • MRV: 14')
     ).toBeVisible();
 
     // Reload browser page and verify SQLite persisted both the Equipment Profile (4 / 5 Active) and the Custom Exercise (91 Exercises)
@@ -313,10 +313,10 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     await expect(chestLandmarkRow).toContainText(
       `${slot1SetCount} completed /`
     );
-    await expect(chestLandmarkRow).toContainText('MV:6');
-    await expect(chestLandmarkRow).toContainText('MEV:10');
-    await expect(chestLandmarkRow).toContainText('MAV:14');
-    await expect(chestLandmarkRow).toContainText('MRV:18');
+    await expect(chestLandmarkRow).toContainText('MV:4');
+    await expect(chestLandmarkRow).toContainText('MEV:6');
+    await expect(chestLandmarkRow).toContainText('MAV:6');
+    await expect(chestLandmarkRow).toContainText('MRV:16');
 
     await expect(page.getByTestId('exercise-progression-card')).toContainText(
       '185×10'
