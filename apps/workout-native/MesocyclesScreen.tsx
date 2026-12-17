@@ -31,9 +31,11 @@ import {
   MesocycleBuilderState,
   MesocycleBuilderStructure,
   addMesocycleBuilderExerciseSlot,
+  regenerateMesocycleBuilderDay,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   reorderMesocycleBuilderExerciseSlots,
+  retreatMesocycleBuilderStep,
   saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
@@ -209,11 +211,35 @@ export function MesocyclesScreen({
     }
     const next = advanceMesocycleBuilderStep(wizard);
     setWizard(next);
-    // Entering Slots regenerates the draft from the current structure and
-    // Muscle Priorities, so day navigation restarts at Day 1.
+    // Entering Slots regenerates the untouched days from the current
+    // structure and Muscle Priorities (edited days are preserved), so
+    // day navigation restarts at Day 1.
     if (next.step === 'Slots') {
       setSlotsDayNumber(1);
     }
+  };
+
+  /**
+   * Slots retreats to Budget with the draft and edit marks intact, so
+   * rethinking emphasis never restarts the wizard. Any open sheet
+   * closes; re-advancing regenerates only the untouched days.
+   */
+  const handleRetreatStep = (): void => {
+    if (wizard === null) {
+      return;
+    }
+    closeReplaceSheet();
+    closeAddSheet();
+    setWizard(retreatMesocycleBuilderStep(wizard));
+  };
+
+  const handleRegenerateDay = (dayNumber: number): void => {
+    if (wizard === null) {
+      return;
+    }
+    // The edited day opts back into the current plan; every other day
+    // keeps its slots exactly as they are.
+    setWizard(regenerateMesocycleBuilderDay(wizard, { dayNumber }));
   };
 
   const goToSlotsDay = (dayNumber: number): void => {
@@ -486,6 +512,7 @@ export function MesocyclesScreen({
         onApplySlotExercise={applySlotExercise}
         onOpenReplaceSheet={openReplaceSheet}
         onOpenAddSheet={openAddSheet}
+        onRegenerateDay={handleRegenerateDay}
       />
     );
   } else {
@@ -603,6 +630,16 @@ export function MesocyclesScreen({
             {saveError === null && slotsSaveHint !== null && (
               <Text style={styles.ctaHint}>{slotsSaveHint}</Text>
             )}
+            {/* Retreating keeps the draft and every edit, so rethinking
+                emphasis never restarts the wizard. */}
+            <Pressable
+              style={styles.secondaryButton}
+              onPress={handleRetreatStep}
+            >
+              <Text style={styles.secondaryButtonText}>
+                ‹ Back: Recovery Budget
+              </Text>
+            </Pressable>
           </>
         )}
         {wizard.step === 'Setup' && setupHint !== null && (

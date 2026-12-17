@@ -18,6 +18,7 @@ import {
   getBudgetStepHint,
   getMesocycleOverview,
   getMusclePriorityRows,
+  getMusclePriorityTrajectoryLabel,
   getPrebuiltTemplateOptions,
   getRecoveryBudgetMeter,
   getReplaceSheetEmptyMessage,
@@ -26,6 +27,7 @@ import {
   getSetupStepHint,
   getSlotStepDayNav,
   getSlotStepDayNumberForScrollOffset,
+  getSlotStepDayRegenerateControl,
   getSlotStepReplaceChoices,
   getSlotStepReplaceScopeOptions,
   getSlotStepSlotCards,
@@ -256,17 +258,52 @@ describe('Recovery Budget meter', () => {
 });
 
 describe('Muscle Priority rows', () => {
-  it('renders one row per Muscle Group in canonical order carrying the current priority', () => {
+  it('renders one row per Muscle Group in canonical order carrying the current priority and its trajectory', () => {
     const priorities = getDefaultMusclePriorities('Maintain', {
       Chest: 'Emphasize',
       Abs: 'Grow',
     });
-    const rows = getMusclePriorityRows(priorities);
+    const rows = getMusclePriorityRows(priorities, 4);
 
     expect(rows).toHaveLength(14);
-    expect(rows[0]).toEqual({ muscleGroup: 'Chest', priority: 'Emphasize' });
-    expect(rows[13]).toEqual({ muscleGroup: 'Abs', priority: 'Grow' });
+    expect(rows[0]).toMatchObject({
+      muscleGroup: 'Chest',
+      priority: 'Emphasize',
+      trajectoryLabel: '6 → 8 → 10 sets/wk, deload 5',
+    });
+    expect(rows[13]).toMatchObject({
+      muscleGroup: 'Abs',
+      priority: 'Grow',
+      trajectoryLabel: '3 → 4 → 5 sets/wk, deload 3',
+    });
     expect(rows.map((row) => row.muscleGroup)).toEqual([...MUSCLE_GROUPS]);
+  });
+
+  it('voices the trajectory per priority so Emphasize visibly differs from Grow where week 1 matches', () => {
+    // Chest seeds identically at 6 for Grow and Emphasize — the ramp is
+    // the only difference, and the label shows it.
+    expect(getMusclePriorityTrajectoryLabel('Chest', 'Grow', 4)).toBe(
+      '6 → 7 → 8 sets/wk, deload 4'
+    );
+    expect(getMusclePriorityTrajectoryLabel('Chest', 'Emphasize', 4)).toBe(
+      '6 → 8 → 10 sets/wk, deload 5'
+    );
+
+    // Maintain never ramps, so it reads as a hold, and its deload matches
+    // the single 3-set Exercise's rounded half.
+    expect(getMusclePriorityTrajectoryLabel('Chest', 'Maintain', 4)).toBe(
+      'holds 3 sets/wk, deload 2'
+    );
+
+    // Longer blocks string more accumulation weeks into the label.
+    expect(getMusclePriorityTrajectoryLabel('Chest', 'Emphasize', 5)).toBe(
+      '6 → 8 → 10 → 12 sets/wk, deload 6'
+    );
+
+    // A ceiling-capped ramp reads as-is, repeated plateau value included.
+    expect(getMusclePriorityTrajectoryLabel('Hamstrings', 'Grow', 8)).toBe(
+      '3 → 4 → 5 → 6 → 7 → 8 → 8 sets/wk, deload 4'
+    );
   });
 
   it('offers the segment options in Maintain / Grow / Emphasize order', () => {
@@ -277,6 +314,35 @@ describe('Muscle Priority rows', () => {
       'Grow',
       'Emphasize',
     ]);
+  });
+});
+
+describe('Slots step day regenerate control', () => {
+  const draftDays: readonly DraftScheduledWorkout[] = [
+    {
+      dayNumber: 1,
+      label: 'Full Body A',
+      slots: [],
+    },
+    {
+      dayNumber: 2,
+      label: 'Full Body B',
+      slots: [],
+    },
+  ];
+
+  it('appears only on edited days, naming the day in the label', () => {
+    expect(getSlotStepDayRegenerateControl(draftDays, [2], 2)).toEqual({
+      dayNumber: 2,
+      label: 'Regenerate Day 2 to the current plan',
+    });
+  });
+
+  it('stays absent on untouched days and unknown days', () => {
+    expect(getSlotStepDayRegenerateControl(draftDays, [2], 1)).toBeNull();
+    expect(getSlotStepDayRegenerateControl(draftDays, [], 1)).toBeNull();
+    expect(getSlotStepDayRegenerateControl(draftDays, [1], 99)).toBeNull();
+    expect(getSlotStepDayRegenerateControl([], [1], 1)).toBeNull();
   });
 });
 
