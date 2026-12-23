@@ -4567,6 +4567,79 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     );
   });
 
+  it('blocks finishing while an Exercise Slot has some logged Set Rows and no Post-Exercise Biofeedback, even though not every Set Row is completed', () => {
+    let meso = buildBlock();
+    const slot = day1Slot(meso);
+    meso = logSetRow(meso, slot.setRows[0].id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+
+    // Mid-exercise: Set 1 is logged, Sets 2 and 3 are blank and nothing is
+    // rated. The inline prompt waits for every Set Row; the gate does not.
+    expect(needsPostExerciseBiofeedbackPrompt(day1Slot(meso))).toBe(false);
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots: [day1Slot(meso)],
+      message:
+        'Finish is blocked until Post-Exercise Biofeedback is saved for: Barbell Bench Press.',
+    });
+  });
+
+  it('does not block finishing for an Exercise Slot with nothing logged: its Set Rows are only confirmed as skipped', () => {
+    const meso = buildBlock();
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toMatchObject({
+      outcome: 'NeedsSkippedConfirmation',
+      message:
+        "These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: Barbell Bench Press — sets 1, 2, 3.",
+    });
+  });
+
+  it('blocks finishing again once a Set Row is unticked after its Exercise Slot was rated, and lets Week N+1 follow the cut once the Biofeedback is re-submitted', () => {
+    const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
+    let meso = logDay1AndSaveBiofeedback(buildBlock(), saved);
+    const workoutId = day1Workout(meso).id;
+    let slot = day1Slot(meso);
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Ready',
+    });
+    expect(activeSetCount(meso, 2)).toBe(3);
+
+    // The lifter unticks Set 3 after rating. The edit clears the saved
+    // Biofeedback, and with a Set Row no longer completed the inline prompt
+    // stays closed — only the finish gate can ask for it again.
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: false });
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots: [slot],
+      message:
+        'Finish is blocked until Post-Exercise Biofeedback is saved for: Barbell Bench Press.',
+    });
+
+    // Finish opens that Exercise Slot's Biofeedback sheet; saving it
+    // re-submits for the two Set Rows still logged. The unticked Set 3 is
+    // then only something to confirm as skipped.
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: saved,
+    });
+
+    expect(day1Slot(meso).biofeedback).toEqual(saved);
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toMatchObject({
+      outcome: 'NeedsSkippedConfirmation',
+      message:
+        "These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: Barbell Bench Press — set 3.",
+    });
+    expect(activeSetCount(meso, 2)).toBe(2);
+  });
+
   it('asks to confirm the sets that will be logged as skipped, grouped per Exercise Slot: a blank complete and an uncompleted Set Row are skipped even with weight and reps, while a completed Set Row at 0 load is logged', () => {
     let meso = buildBlock({
       day1Slots: [
@@ -4601,6 +4674,17 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
       loggedReps: 12,
       completed: true,
     });
+
+    // Both Exercise Slots logged a Set Row, so each is rated before Finish
+    // gets as far as the skipped-sets confirmation.
+    const workoutId = day1Workout(meso).id;
+    for (const slot of [benchSlot, dipSlot]) {
+      meso = submitPostExerciseBiofeedback(meso, {
+        workoutId,
+        exerciseSlotId: slot.id,
+        biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      });
+    }
 
     expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
       outcome: 'NeedsSkippedConfirmation',

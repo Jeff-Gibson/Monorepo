@@ -2480,6 +2480,21 @@ export function isLoggedSetRow(setRow: SetRow): boolean {
   );
 }
 
+// JEF-46: an Exercise Slot owes Post-Exercise Biofeedback before its Workout
+// can be finished when Today's inline prompt asks for it (every active Set
+// Row completed, nothing saved), and also once any Set Row is logged — so an
+// edit that cleared a saved rating cannot end in an unrated Workout. A Slot
+// with nothing logged owes nothing: it keeps its prior Prescription.
+function needsPostExerciseBiofeedbackBeforeFinish(slot: ExerciseSlot): boolean {
+  if (needsPostExerciseBiofeedbackPrompt(slot)) {
+    return true;
+  }
+  return (
+    (slot.biofeedback === null || slot.biofeedback === undefined) &&
+    slot.setRows.some((sr) => sr.deletedAt === null && isLoggedSetRow(sr))
+  );
+}
+
 // JEF-46: what Today must resolve before a Workout can be finished. Both
 // Today surfaces consult the same gate so they behave identically.
 export interface SkippedSetGroup {
@@ -2519,8 +2534,8 @@ export function evaluateWorkoutFinishGate(
 
   // Saving Post-Exercise Biofeedback is the autoregulation engine's trigger,
   // so it gates first.
-  const pendingBiofeedbackSlots = activeSlots.filter((slot) =>
-    needsPostExerciseBiofeedbackPrompt(slot)
+  const pendingBiofeedbackSlots = activeSlots.filter(
+    needsPostExerciseBiofeedbackBeforeFinish
   );
   if (pendingBiofeedbackSlots.length > 0) {
     return {

@@ -312,6 +312,50 @@ test.describe('Workout App Mobile E2E Suite (Isolated SQLite & Automatic Server 
     );
     await expect(page.getByTestId('finish-guard')).toHaveCount(0);
 
+    // 6b'. JEF-46: unticking a completed set after rating clears the Biofeedback as well. The
+    // sheet must not open mid-exercise, but the guard returns and Finish routes to the sheet
+    // rather than straight to the skipped-sets confirmation.
+    const slot1LastDone = slot1DoneCheckboxes.nth(slot1SetCount - 1);
+    await slot1LastDone.click();
+    await expect(slot1LastDone).not.toBeChecked();
+    await expect(page.getByTestId('slot-1-biofeedback-summary')).toHaveCount(0);
+    await expect(
+      page.getByTestId('post-exercise-biofeedback-sheet')
+    ).toHaveCount(0);
+    await expect(page.getByTestId('finish-guard')).toContainText(
+      'Finish is blocked until Post-Exercise Biofeedback is saved for:'
+    );
+    await page.getByTestId('finish-workout-btn').click();
+    await expect(page.getByTestId('skipped-sets-confirm')).toHaveCount(0);
+    await expect(
+      page.getByTestId('post-exercise-biofeedback-sheet')
+    ).toBeVisible();
+    await page
+      .getByTestId('post-exercise-biofeedback-sheet')
+      .getByTestId('save-post-exercise-biofeedback-btn')
+      .click();
+    await expect(page.getByTestId('slot-1-biofeedback-summary')).toContainText(
+      'Biofeedback Logged:'
+    );
+    await expect(page.getByTestId('finish-guard')).toHaveCount(0);
+
+    // Completing the set again is another edit: it clears the Biofeedback and the sheet
+    // opens on its own once every set is completed.
+    await slot1LastDone.click();
+    await expect(slot1LastDone).toBeChecked();
+    await expect(page.getByTestId('slot-1-biofeedback-summary')).toHaveCount(0);
+    await expect(
+      page.getByTestId('post-exercise-biofeedback-sheet')
+    ).toBeVisible();
+    await page
+      .getByTestId('post-exercise-biofeedback-sheet')
+      .getByTestId('save-post-exercise-biofeedback-btn')
+      .click();
+    await expect(page.getByTestId('slot-1-biofeedback-summary')).toContainText(
+      'Biofeedback Logged:'
+    );
+    await expect(page.getByTestId('finish-guard')).toHaveCount(0);
+
     // 6c. JEF-46: every other slot is still blank, so Finish asks to confirm what will be
     // logged as skipped — naming the blank slots, but not the fully logged Slot 1.
     await page.getByTestId('finish-workout-btn').click();
