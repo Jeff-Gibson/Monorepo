@@ -1893,11 +1893,12 @@ export function updateSetRowInSlot(
     ...slot,
     setRows: updatedRows,
     // JEF-46: saved Post-Exercise Biofeedback describes the Set Rows as they
-    // were logged. An edit to a logged load or reps makes it stale, so it is
-    // cleared and Today prompts again.
+    // were logged. Toggling a Set Row or editing its logged load or reps
+    // makes it stale, so it is cleared and Today prompts again.
     biofeedback:
       updatedTargetRow.loggedLoad !== targetRow.loggedLoad ||
-      updatedTargetRow.loggedReps !== targetRow.loggedReps
+      updatedTargetRow.loggedReps !== targetRow.loggedReps ||
+      updatedTargetRow.completed !== targetRow.completed
         ? null
         : slot.biofeedback,
     updatedAt: timestamp,

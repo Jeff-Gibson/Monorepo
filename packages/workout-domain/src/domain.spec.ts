@@ -4306,4 +4306,23 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(slot.biofeedback).toBeNull();
     expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
   });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is toggled uncompleted, and re-prompts once every Set Row is completed again', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: false });
+
+    slot = day1Slot(meso);
+    expect(slot.setRows[2].completed).toBe(false);
+    expect(slot.biofeedback).toBeNull();
+    // One Set Row is no longer completed: nothing to rate yet.
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: true });
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
 });
