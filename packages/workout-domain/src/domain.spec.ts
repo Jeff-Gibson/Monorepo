@@ -4,7 +4,11 @@ import {
   EQUIPMENT_TYPES,
   DEFAULT_VOLUME_LANDMARKS,
   DraftScheduledWorkout,
+  ExerciseBiofeedback,
+  ExerciseSlot,
+  Mesocycle,
   MuscleGroup,
+  MusclePriority,
   SEEDED_EXERCISES,
   filterExercises,
   createCustomExercise,
@@ -67,6 +71,7 @@ import {
   extractClonedDraftScheduleFromMesocycle,
   rolloverMesocycle,
   cloneMesocycleWithRollover,
+  evaluateWorkoutFinishGate,
 } from './index';
 
 describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
@@ -4191,5 +4196,114 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
       biofeedback: { jointPain: 0, pump: 2, workload: 2 },
     });
     expect(forecast?.nextSetCount).toBe(2);
+  });
+});
+
+describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish', () => {
+  const bench = SEEDED_EXERCISES.find((e) => e.name === 'Barbell Bench Press')!;
+  const squat = SEEDED_EXERCISES.find((e) => e.name === 'High Bar Back Squat')!;
+
+  interface BlockOptions {
+    readonly chestPriority?: MusclePriority;
+    readonly day1Sets?: number;
+  }
+
+  // A two-day block: Day 1 is one Barbell Bench Press Exercise Slot, Day 2 one
+  // High Bar Back Squat Exercise Slot.
+  function buildBlock(options: BlockOptions = {}): Mesocycle {
+    return createMaterializedMesocycle({
+      name: 'JEF-46 Re-prompt Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: getDefaultMusclePriorities('Maintain', {
+        Chest: options.chestPriority ?? 'Maintain',
+      }),
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j46-s1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: options.day1Sets ?? 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j46-s2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-10T08:00:00.000Z',
+    });
+  }
+
+  const day1Workout = (meso: Mesocycle) => meso.microcycles[0].workouts[0];
+  const day1Slot = (meso: Mesocycle): ExerciseSlot =>
+    day1Workout(meso).exerciseSlots[0];
+
+  // Logs every Day 1 Set Row at 200 lbs x 8 reps, then saves Post-Exercise
+  // Biofeedback on the Day 1 Exercise Slot — the state Today is in once the
+  // prompt has been answered.
+  function logDay1AndSaveBiofeedback(
+    meso: Mesocycle,
+    biofeedback: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 }
+  ): Mesocycle {
+    const workoutId = day1Workout(meso).id;
+    for (const setRow of day1Slot(meso).setRows) {
+      meso = logSetRow(meso, setRow.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    return submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: day1Slot(meso).id,
+      biofeedback,
+    });
+  }
+
+  it('clears saved Post-Exercise Biofeedback when a logged load or reps is edited afterwards, so Today prompts again before the Workout can be finished', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+    expect(slot.biofeedback).toEqual({ jointPain: 0, pump: 2, workload: 2 });
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    meso = updateSetRow(meso, slot.setRows[1].id, { loggedLoad: 210 });
+
+    slot = day1Slot(meso);
+    expect(slot.setRows[1].loggedLoad).toBe(210);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    // The same law holds for a reps edit once the prompt is answered again.
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: day1Workout(meso).id,
+      exerciseSlotId: slot.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[2].id, { loggedReps: 9 });
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
   });
 });
