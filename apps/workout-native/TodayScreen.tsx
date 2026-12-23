@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   evaluateJointPainCoachingAlert,
   evaluateSorenessCoachingAlert,
+  evaluateWorkoutFinishGate,
   getTodayWorkoutContext,
   needsPostExerciseBiofeedbackPrompt,
   previewNextWeekAutoregulation,
@@ -402,14 +404,14 @@ export function TodayScreen({
 
   const workoutIsActive = workout.status === 'InProgress';
 
-  // Exercise Slots with every Set Row completed but Post-Exercise
-  // Biofeedback still unsaved. Saving that Biofeedback is the
-  // autoregulation engine's trigger — it is what computes next week's
-  // Prescription — so finishing is blocked while any are pending (the
+  // JEF-46: End goes through the domain finish gate, the same one mobile web
+  // Today uses. Saving Post-Exercise Biofeedback is the autoregulation
+  // engine's trigger — it is what computes next week's Prescription — so
+  // finishing is blocked while any Exercise Slot still needs it (the
   // Week-2 unseeded gap found on-device came from ending without saving).
-  const pendingBioSlots = workoutIsActive
-    ? slots.filter((slot) => slot.needsPostExerciseBiofeedback)
-    : [];
+  const finishGate = workoutIsActive
+    ? evaluateWorkoutFinishGate(workout, exercises)
+    : null;
 
   const openSorenessSheet = (slotId: string): void => {
     const slotContext = slots.find((s) => s.slot.id === slotId);
@@ -439,14 +441,7 @@ export function TodayScreen({
     setAutoPromptedMuscles([]);
   };
 
-  const handleFinishWorkout = async (): Promise<void> => {
-    if (pendingBioSlots.length > 0) {
-      // Route to the first pending sheet rather than completing without
-      // the engine's input; the banner above explains why End did not
-      // finish the Workout.
-      openPostBioSheet(pendingBioSlots[0].slot);
-      return;
-    }
+  const completeWorkout = async (): Promise<void> => {
     const updated = await mesocycleRepository.completeWorkout(
       mesocycle.id,
       workout.id
@@ -454,6 +449,49 @@ export function TodayScreen({
     setActiveMesocycle(updated);
     setSorenessSlotId(null);
     setPostBioSlotId(null);
+  };
+
+  // Biofeedback first, then a confirmation of the Set Rows that will be
+  // logged as skipped. Confirming leaves the blanks exactly as they are.
+  const handleFinishWorkout = async (
+    skippedSetsConfirmed = false
+  ): Promise<void> => {
+    const gate = evaluateWorkoutFinishGate(workout, exercises);
+    if (gate.outcome === 'Blocked') {
+      // Route to the first pending sheet rather than completing without
+      // the engine's input; the banner above explains why End did not
+      // finish the Workout.
+      openPostBioSheet(gate.pendingBiofeedbackSlots[0]);
+      return;
+    }
+    if (gate.outcome === 'NeedsSkippedConfirmation' && !skippedSetsConfirmed) {
+      Alert.alert('Finish with skipped sets?', gate.message, [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Finish Workout',
+          onPress: () => void handleFinishWorkout(true),
+        },
+      ]);
+      return;
+    }
+    await completeWorkout();
+  };
+
+  // JEF-46: an Exercise Slot asks for its Post-Exercise Biofeedback as soon
+  // as every Set Row is completed — again whenever an edit cleared it.
+  const openPostBioSheetIfPrompted = (
+    updated: Mesocycle,
+    slotId: string
+  ): void => {
+    const updatedWorkout = updated.microcycles
+      .flatMap((micro) => micro.workouts)
+      .find((w) => w.id === workout.id);
+    const updatedSlot = updatedWorkout?.exerciseSlots.find(
+      (s) => s.id === slotId
+    );
+    if (updatedSlot && needsPostExerciseBiofeedbackPrompt(updatedSlot)) {
+      openPostBioSheet(updatedSlot);
+    }
   };
 
   const handleUpdateSetRow = async (
@@ -480,15 +518,7 @@ export function TodayScreen({
     setActiveMesocycle(updated);
 
     if (patch.completed === true) {
-      const updatedWorkout = updated.microcycles
-        .flatMap((micro) => micro.workouts)
-        .find((w) => w.id === workout.id);
-      const updatedSlot = updatedWorkout?.exerciseSlots.find(
-        (s) => s.id === slotContext.slotId
-      );
-      if (updatedSlot && needsPostExerciseBiofeedbackPrompt(updatedSlot)) {
-        openPostBioSheet(updatedSlot);
-      }
+      openPostBioSheetIfPrompted(updated, slotContext.slotId);
     }
   };
 
@@ -507,6 +537,8 @@ export function TodayScreen({
       setRowId
     );
     setActiveMesocycle(updated);
+    // Removing a Set Row can leave every remaining one completed (JEF-46).
+    openPostBioSheetIfPrompted(updated, slotId);
   };
 
   const handleSaveSoreness = async (): Promise<void> => {
@@ -768,15 +800,9 @@ export function TodayScreen({
         )}
       </View>
 
-      {workoutIsActive && pendingBioSlots.length > 0 && (
+      {finishGate !== null && finishGate.outcome === 'Blocked' && (
         <View style={styles.finishGuardWrap}>
-          <Text style={styles.finishGuardText}>
-            Finish is blocked until Post-Exercise Biofeedback is saved for:{' '}
-            {pendingBioSlots
-              .map((slot) => slot.exercise?.name ?? 'an assigned Exercise')
-              .join(', ')}
-            .
-          </Text>
+          <Text style={styles.finishGuardText}>{finishGate.message}</Text>
         </View>
       )}
 
