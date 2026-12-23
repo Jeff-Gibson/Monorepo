@@ -4576,7 +4576,7 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     });
     const [benchSlot, dipSlot] = day1Workout(meso).exerciseSlots;
     const [benchSet1, benchSet2, benchSet3] = benchSlot.setRows;
-    const [dipSet1, dipSet2] = dipSlot.setRows;
+    const [dipSet1] = dipSlot.setRows;
 
     meso = updateSetRow(meso, benchSet1.id, {
       loggedLoad: 200,

@@ -2471,7 +2471,7 @@ export function needsPostExerciseBiofeedbackPrompt(
 }
 
 // JEF-41 / JEF-46: a Set Row is logged — it counts toward the Week N+1
-// prescription and needs no skipped-sets confirmation — only when it is
+// Prescription and needs no skipped-sets confirmation — only when it is
 // completed with weight and reps. A 0 load counts (bodyweight); a blank
 // complete or an uncompleted Set Row does not.
 export function isLoggedSetRow(setRow: SetRow): boolean {
