@@ -4,7 +4,12 @@ import {
   EQUIPMENT_TYPES,
   DEFAULT_VOLUME_LANDMARKS,
   DraftScheduledWorkout,
+  Exercise,
+  ExerciseBiofeedback,
+  ExerciseSlot,
+  Mesocycle,
   MuscleGroup,
+  MusclePriority,
   SEEDED_EXERCISES,
   filterExercises,
   createCustomExercise,
@@ -67,6 +72,7 @@ import {
   extractClonedDraftScheduleFromMesocycle,
   rolloverMesocycle,
   cloneMesocycleWithRollover,
+  evaluateWorkoutFinishGate,
 } from './index';
 
 describe('Seam 1: Hypertrophy Domain Taxonomy & Volume Landmarks', () => {
@@ -4191,5 +4197,455 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
       biofeedback: { jointPain: 0, pump: 2, workload: 2 },
     });
     expect(forecast?.nextSetCount).toBe(2);
+  });
+});
+
+describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish', () => {
+  const bench = SEEDED_EXERCISES.find((e) => e.name === 'Barbell Bench Press')!;
+  const squat = SEEDED_EXERCISES.find((e) => e.name === 'High Bar Back Squat')!;
+  const inclineBench = SEEDED_EXERCISES.find(
+    (e) => e.name === 'Incline Dumbbell Bench Press'
+  )!;
+  const chestDip = SEEDED_EXERCISES.find((e) => e.name === 'Chest Dip')!;
+
+  interface SlotSpec {
+    readonly exercise: Exercise;
+    readonly setCount: number;
+  }
+
+  interface BlockOptions {
+    readonly chestPriority?: MusclePriority;
+    // Day 1 Exercise Slots in order; defaults to one three-set Barbell Bench
+    // Press Exercise Slot.
+    readonly day1Slots?: readonly SlotSpec[];
+  }
+
+  // A two-day block: Day 1 holds the requested Chest Exercise Slots, Day 2
+  // one High Bar Back Squat Exercise Slot.
+  function buildBlock(options: BlockOptions = {}): Mesocycle {
+    const day1Slots = options.day1Slots ?? [{ exercise: bench, setCount: 3 }];
+    return createMaterializedMesocycle({
+      name: 'JEF-46 Re-prompt Block',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: getDefaultMusclePriorities('Maintain', {
+        Chest: options.chestPriority ?? 'Maintain',
+      }),
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: day1Slots.map((spec, idx) => ({
+            id: `j46-s${idx + 1}`,
+            orderIndex: idx + 1,
+            muscleGroup: spec.exercise.primaryMuscleGroup,
+            exerciseId: spec.exercise.id,
+            week1SetCount: spec.setCount,
+            deloadSetCount: calculateDeloadSetCount(spec.setCount),
+          })),
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j46-s2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-10T08:00:00.000Z',
+    });
+  }
+
+  const day1Workout = (meso: Mesocycle) => meso.microcycles[0].workouts[0];
+  const day1Slot = (meso: Mesocycle): ExerciseSlot =>
+    day1Workout(meso).exerciseSlots[0];
+
+  // Logs every Day 1 Set Row at 200 lbs x 8 reps, then saves Post-Exercise
+  // Biofeedback on the Day 1 Exercise Slot — the state Today is in once the
+  // prompt has been answered.
+  function logDay1AndSaveBiofeedback(
+    meso: Mesocycle,
+    biofeedback: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 }
+  ): Mesocycle {
+    const workoutId = day1Workout(meso).id;
+    for (const setRow of day1Slot(meso).setRows) {
+      meso = logSetRow(meso, setRow.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    return submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: day1Slot(meso).id,
+      biofeedback,
+    });
+  }
+
+  it('clears saved Post-Exercise Biofeedback when a logged load or reps is edited afterwards, so Today prompts again before the Workout can be finished', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+    expect(slot.biofeedback).toEqual({ jointPain: 0, pump: 2, workload: 2 });
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    meso = updateSetRow(meso, slot.setRows[1].id, { loggedLoad: 210 });
+
+    slot = day1Slot(meso);
+    expect(slot.setRows[1].loggedLoad).toBe(210);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    // The same law holds for a reps edit once the prompt is answered again.
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId: day1Workout(meso).id,
+      exerciseSlotId: slot.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+    slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[2].id, { loggedReps: 9 });
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is toggled uncompleted, and re-prompts once every Set Row is completed again', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: false });
+
+    slot = day1Slot(meso);
+    expect(slot.setRows[2].completed).toBe(false);
+    expect(slot.biofeedback).toBeNull();
+    // One Set Row is no longer completed: nothing to rate yet.
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: true });
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is added, so the extra work is rated before the Workout can be finished', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = addSetRowToSlot(meso, slot.id);
+
+    slot = day1Slot(meso);
+    expect(slot.setRows.filter((sr) => sr.deletedAt === null)).toHaveLength(4);
+    expect(slot.biofeedback).toBeNull();
+    // The added Set Row is not completed yet: the slot prompts once it is.
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    const addedRow = slot.setRows.find((sr) => !sr.completed)!;
+    meso = logSetRow(meso, addedRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is removed, and re-prompts right away when the remaining Set Rows are completed', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+
+    slot = day1Slot(meso);
+    const activeRows = slot.setRows.filter((sr) => sr.deletedAt === null);
+    expect(activeRows).toHaveLength(2);
+    expect(activeRows.map((sr) => sr.setNumber)).toEqual([1, 2]);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
+
+  it('keeps saved Post-Exercise Biofeedback when a mutation changes no active Set Row: a patch equal to the current values, an unknown Set Row, an already-removed Set Row, or a refused removal of the last Set Row', () => {
+    const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
+    let meso = buildBlock({ day1Slots: [{ exercise: bench, setCount: 2 }] });
+    const workoutId = day1Workout(meso).id;
+    let slot = day1Slot(meso);
+    const removedRowId = slot.setRows[1].id;
+    // Cut Set 2 before any Biofeedback exists, leaving a one-row Exercise Slot.
+    meso = removeSetRowFromSlot(meso, slot.id, removedRowId);
+
+    const remainingRow = day1Slot(meso).setRows.find(
+      (sr) => sr.deletedAt === null
+    )!;
+    meso = logSetRow(meso, remainingRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: saved,
+    });
+
+    slot = day1Slot(meso);
+    meso = updateSetRow(meso, remainingRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    meso = updateSetRow(meso, 'no-such-set-row', { loggedLoad: 210 });
+    meso = updateSetRow(meso, removedRowId, {
+      loggedLoad: 210,
+      completed: true,
+    });
+    meso = removeSetRowFromSlot(meso, slot.id, remainingRow.id);
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toEqual(saved);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+  });
+
+  const activeSetCount = (
+    meso: Mesocycle,
+    weekNumber: number,
+    dayNumber = 1
+  ): number =>
+    meso.microcycles[weekNumber - 1].workouts[
+      dayNumber - 1
+    ].exerciseSlots[0].setRows.filter((sr) => sr.deletedAt === null).length;
+
+  it('overwrites Week N+1 and the later Deload when Post-Exercise Biofeedback is re-submitted after an edit: the latest logged sets win, never compounding on the earlier prescription', () => {
+    // Soreness 1 + pump 1 + workload 1 on a Grow muscle adds exactly one set
+    // over the logged baseline.
+    const underStimulated: ExerciseBiofeedback = {
+      jointPain: 0,
+      pump: 1,
+      workload: 1,
+    };
+    let meso = buildBlock({
+      chestPriority: 'Grow',
+      day1Slots: [{ exercise: bench, setCount: 4 }],
+    });
+    const workoutId = day1Workout(meso).id;
+    meso = logPreExerciseSoreness(meso, {
+      workoutId,
+      muscleGroup: 'Chest',
+      soreness: 1,
+    });
+    meso = logDay1AndSaveBiofeedback(meso, underStimulated);
+
+    // Four logged sets + one: Week 2 prescribes five sets, and the Deload
+    // week halves that to three.
+    expect(activeSetCount(meso, 2)).toBe(5);
+    expect(activeSetCount(meso, 4)).toBe(3);
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows[0].prescription
+    ).toEqual({ targetRir: 2, targetLoad: 205, targetReps: 8 });
+
+    // The lifter edits after submitting: a heavier load on Set 1, then cuts
+    // Sets 3 and 4. The slot asks for Biofeedback again.
+    let slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[0].id, { loggedLoad: 210 });
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[3].id);
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: underStimulated,
+    });
+
+    // Two logged sets + one: Week 2 is rewritten to three sets — not the
+    // five it already held plus one — at the newly logged load, and the
+    // Deload week follows the rewritten prescription down to two.
+    expect(day1Slot(meso).biofeedback).toEqual(underStimulated);
+    expect(activeSetCount(meso, 2)).toBe(3);
+    const week2SetRows =
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows;
+    expect(
+      week2SetRows
+        .filter((sr) => sr.deletedAt === null)
+        .map((sr) => sr.prescription)
+    ).toEqual([
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+    ]);
+    expect(week2SetRows.filter((sr) => sr.deletedAt !== null)).toHaveLength(2);
+    expect(activeSetCount(meso, 4)).toBe(2);
+
+    // Day 2 was never rated: its Week 2 prescription is left alone.
+    expect(activeSetCount(meso, 2, 2)).toBe(3);
+  });
+
+  it('never rewrites a Week N+1 Workout that is already Completed when Post-Exercise Biofeedback is re-submitted', () => {
+    const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    const workoutId = day1Workout(meso).id;
+    const deloadSetCountBefore = activeSetCount(meso, 4);
+
+    // Week 2 Day 1 has already been trained and finished.
+    meso = finishWorkout(
+      meso,
+      meso.microcycles[1].workouts[0].id,
+      '2026-12-17T09:00:00.000Z'
+    );
+    const completedWeek2Day1 = meso.microcycles[1].workouts[0];
+    expect(completedWeek2Day1.status).toBe('Completed');
+    expect(activeSetCount(meso, 2)).toBe(3);
+
+    // The lifter then cuts Week 1 Day 1 down to two sets and rates it again.
+    let slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: false });
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: saved,
+    });
+
+    // Two logged sets would prescribe two sets, but the trained Week 2 Day 1
+    // keeps the three sets it was finished with, untouched.
+    expect(day1Slot(meso).biofeedback).toEqual(saved);
+    expect(meso.microcycles[1].workouts[0]).toEqual(completedWeek2Day1);
+    // The re-submit still ran: the untrained Deload week follows down.
+    expect(activeSetCount(meso, 4)).toBe(deloadSetCountBefore - 1);
+  });
+
+  it('blocks finishing while an Exercise Slot still needs Post-Exercise Biofeedback, and names the Exercise Slots that are pending', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 3 },
+        { exercise: inclineBench, setCount: 2 },
+      ],
+    });
+    const workoutId = day1Workout(meso).id;
+    const benchSlot = day1Slot(meso);
+    for (const setRow of benchSlot.setRows) {
+      meso = logSetRow(meso, setRow.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+
+    // Barbell Bench Press is fully completed but unrated. The untouched
+    // Incline Dumbbell Bench Press rows come later: Biofeedback gates first.
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots: [day1Slot(meso)],
+      message:
+        'Finish is blocked until Post-Exercise Biofeedback is saved for: Barbell Bench Press.',
+    });
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: benchSlot.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso)).outcome).not.toBe(
+      'Blocked'
+    );
+  });
+
+  it('asks to confirm the sets that will be logged as skipped, grouped per Exercise Slot: a blank complete and an uncompleted Set Row are skipped even with weight and reps, while a completed Set Row at 0 load is logged', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 3 },
+        { exercise: chestDip, setCount: 2 },
+      ],
+    });
+    const [benchSlot, dipSlot] = day1Workout(meso).exerciseSlots;
+    const [benchSet1, benchSet2, benchSet3] = benchSlot.setRows;
+    const [dipSet1] = dipSlot.setRows;
+
+    meso = updateSetRow(meso, benchSet1.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    // Marked done with no weight or reps.
+    meso = updateSetRow(meso, benchSet2.id, {
+      loggedLoad: null,
+      loggedReps: null,
+      completed: true,
+    });
+    // Weight and reps carried forward from Set 1, but not marked done.
+    meso = updateSetRow(meso, benchSet3.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: false,
+    });
+    // A bodyweight Exercise logs 0 load.
+    meso = updateSetRow(meso, dipSet1.id, {
+      loggedLoad: 0,
+      loggedReps: 12,
+      completed: true,
+    });
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'NeedsSkippedConfirmation',
+      skippedSets: [
+        {
+          exerciseSlotId: benchSlot.id,
+          exerciseName: 'Barbell Bench Press',
+          setNumbers: [2, 3],
+        },
+        {
+          exerciseSlotId: dipSlot.id,
+          exerciseName: 'Chest Dip',
+          setNumbers: [2],
+        },
+      ],
+      message:
+        "These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: Barbell Bench Press — sets 2, 3; Chest Dip — set 2.",
+    });
+  });
+
+  it('is ready to finish once every Exercise Slot is rated and every Set Row is logged', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 2 },
+        { exercise: chestDip, setCount: 1 },
+      ],
+    });
+    const workoutId = day1Workout(meso).id;
+    for (const slot of day1Workout(meso).exerciseSlots) {
+      for (const setRow of slot.setRows) {
+        meso = logSetRow(meso, setRow.id, {
+          loggedLoad: slot.exerciseId === chestDip.id ? 0 : 200,
+          loggedReps: 8,
+          completed: true,
+        });
+      }
+      meso = submitPostExerciseBiofeedback(meso, {
+        workoutId,
+        exerciseSlotId: slot.id,
+        biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      });
+    }
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Ready',
+    });
   });
 });

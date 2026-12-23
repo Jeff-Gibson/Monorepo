@@ -14,7 +14,9 @@ import {
   EquipmentProfile,
   EquipmentType,
   evaluateJointPainCoachingAlert,
+  evaluateWorkoutFinishGate,
   Exercise,
+  ExerciseSlot,
   ExerciseSwapScope,
   extractClonedDraftScheduleFromMesocycle,
   extractSeededPrescriptionsFromMesocycles,
@@ -57,6 +59,7 @@ import {
   validateRecoveryBudget,
   WORKLOAD_RATING_LABELS,
   WorkloadRating,
+  WorkoutFinishGate,
 } from '@monorepo/workout-domain';
 import {
   EquipmentProfileRepository,
@@ -1271,6 +1274,14 @@ export function TodayScreen({
   const [pumpRating, setPumpRating] = useState<PumpRating>(2);
   const [workloadRating, setWorkloadRating] = useState<WorkloadRating>(2);
 
+  // Skipped-sets confirmation (JEF-46): shown when Finish is pressed while
+  // some Set Rows would be logged as skipped.
+  const [skippedSetsConfirmation, setSkippedSetsConfirmation] =
+    useState<Extract<
+      WorkoutFinishGate,
+      { outcome: 'NeedsSkippedConfirmation' }
+    > | null>(null);
+
   const loadTodayData = useCallback(async () => {
     const [catalog, profile, active, allMesos] = await Promise.all([
       exerciseRepository.listAll(),
@@ -1337,6 +1348,28 @@ export function TodayScreen({
     setActiveMesocycle(updated);
   };
 
+  const openBiofeedbackSheet = (slot: ExerciseSlot) => {
+    setBiofeedbackSlotId(slot.id);
+    setJointPainRating(slot.biofeedback?.jointPain ?? 0);
+    setPumpRating(slot.biofeedback?.pump ?? 2);
+    setWorkloadRating(slot.biofeedback?.workload ?? 2);
+  };
+
+  // JEF-46: an Exercise Slot asks for its Post-Exercise Biofeedback as soon
+  // as every Set Row is completed — again whenever an edit cleared it.
+  const openBiofeedbackSheetIfPrompted = (
+    updated: Mesocycle,
+    slotId: string
+  ) => {
+    const updatedSlot = updated.microcycles
+      .flatMap((m) => m.workouts)
+      .find((w) => w.id === workout.id)
+      ?.exerciseSlots.find((s) => s.id === slotId);
+    if (updatedSlot && needsPostExerciseBiofeedbackPrompt(updatedSlot)) {
+      openBiofeedbackSheet(updatedSlot);
+    }
+  };
+
   const handleUpdateSetRow = async (
     setRowId: string,
     patch: SetRowPatch,
@@ -1358,18 +1391,7 @@ export function TodayScreen({
     setActiveMesocycle(updated);
 
     if (patch.completed === true && slotContext) {
-      const updatedWorkout = updated.microcycles
-        .flatMap((m) => m.workouts)
-        .find((w) => w.id === workout.id);
-      const updatedSlot = updatedWorkout?.exerciseSlots.find(
-        (s) => s.id === slotContext.slotId
-      );
-      if (updatedSlot && needsPostExerciseBiofeedbackPrompt(updatedSlot)) {
-        setBiofeedbackSlotId(updatedSlot.id);
-        setJointPainRating(updatedSlot.biofeedback?.jointPain ?? 0);
-        setPumpRating(updatedSlot.biofeedback?.pump ?? 2);
-        setWorkloadRating(updatedSlot.biofeedback?.workload ?? 2);
-      }
+      openBiofeedbackSheetIfPrompted(updated, slotContext.slotId);
     }
   };
 
@@ -1408,10 +1430,9 @@ export function TodayScreen({
 
   const handleOpenPostExerciseBiofeedbackSheet = (slotId: string) => {
     const slot = workout.exerciseSlots.find((s) => s.id === slotId);
-    setBiofeedbackSlotId(slotId);
-    setJointPainRating(slot?.biofeedback?.jointPain ?? 0);
-    setPumpRating(slot?.biofeedback?.pump ?? 2);
-    setWorkloadRating(slot?.biofeedback?.workload ?? 2);
+    if (slot) {
+      openBiofeedbackSheet(slot);
+    }
   };
 
   const handleSavePostExerciseBiofeedback = async () => {
@@ -1460,6 +1481,8 @@ export function TodayScreen({
         )
       : removeSetRowFromSlot(mesocycle, exerciseSlotId, setRowId);
     setActiveMesocycle(updated);
+    // Removing a Set Row can leave every remaining one completed (JEF-46).
+    openBiofeedbackSheetIfPrompted(updated, exerciseSlotId);
   };
 
   const handleOpenSwapModal = (
@@ -1505,11 +1528,34 @@ export function TodayScreen({
     setSwapSlotId(null);
   };
 
-  const handleFinishWorkout = async () => {
+  const completeWorkout = async () => {
     const updated = mesocycleRepository
       ? await mesocycleRepository.completeWorkout(mesocycle.id, workout.id)
       : finishWorkout(mesocycle, workout.id);
     setActiveMesocycle(updated);
+  };
+
+  // JEF-46: Finish goes through the domain gate, the same one native Today
+  // uses — Post-Exercise Biofeedback first, then a confirmation of the sets
+  // that will be logged as skipped.
+  const handleFinishWorkout = async (skippedSetsConfirmed = false) => {
+    const gate = evaluateWorkoutFinishGate(workout, exercises);
+    if (gate.outcome === 'Blocked') {
+      openBiofeedbackSheet(gate.pendingBiofeedbackSlots[0]);
+      return;
+    }
+    if (gate.outcome === 'NeedsSkippedConfirmation' && !skippedSetsConfirmed) {
+      setSkippedSetsConfirmation(gate);
+      return;
+    }
+    await completeWorkout();
+  };
+
+  // The logger stays usable behind the confirmation, so the gate is
+  // re-checked rather than trusting what it said when Finish was pressed.
+  const handleConfirmFinishWithSkippedSets = async () => {
+    setSkippedSetsConfirmation(null);
+    await handleFinishWorkout(true);
   };
 
   const uniqueMuscleGroups = Array.from(
@@ -1657,6 +1703,10 @@ export function TodayScreen({
     workload: workloadRating,
   });
 
+  // JEF-46: explains why Finish opens the Biofeedback sheet instead (native
+  // Today shows the same guard).
+  const finishGate = evaluateWorkoutFinishGate(workout, exercises);
+
   return (
     <section data-testid="active-workout-logger">
       <header>
@@ -1677,6 +1727,41 @@ export function TodayScreen({
           Finish Workout
         </button>
       </header>
+
+      {finishGate.outcome === 'Blocked' && (
+        <div role="alert" data-testid="finish-guard">
+          <p>{finishGate.message}</p>
+        </div>
+      )}
+
+      {skippedSetsConfirmation && (
+        <div
+          role="dialog"
+          aria-labelledby="skipped-sets-confirm-title"
+          data-testid="skipped-sets-confirm"
+        >
+          <div>
+            <h2 id="skipped-sets-confirm-title">Finish with skipped sets?</h2>
+            <p>{skippedSetsConfirmation.message}</p>
+          </div>
+          <div>
+            <button
+              type="button"
+              data-testid="confirm-finish-skipped-sets-btn"
+              onClick={() => void handleConfirmFinishWithSkippedSets()}
+            >
+              Finish Workout
+            </button>
+            <button
+              type="button"
+              data-testid="cancel-finish-skipped-sets-btn"
+              onClick={() => setSkippedSetsConfirmation(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeSorenessMuscle && (
         <section

@@ -1810,6 +1810,35 @@ export interface SetRowPatch {
   readonly completed?: boolean;
 }
 
+// JEF-46: which Set Rows are active and what each one logged (load, reps,
+// completed flag). Saved Post-Exercise Biofeedback stays valid only while
+// this is unchanged.
+function activeSetRowLogState(setRows: readonly SetRow[]): string {
+  return setRows
+    .filter((sr) => sr.deletedAt === null)
+    .map((sr) => `${sr.id}:${sr.loggedLoad}:${sr.loggedReps}:${sr.completed}`)
+    .join('|');
+}
+
+// Applies a logging mutation (edit, toggle completed, add or remove a Set
+// Row) to an Exercise Slot. Saved Post-Exercise Biofeedback describes the
+// Set Rows as they were logged, so a mutation that changes the active rows
+// clears it and Today prompts again; a no-op leaves it in place.
+function applySetRowMutation(
+  slot: ExerciseSlot,
+  nextSetRows: readonly SetRow[],
+  timestamp: string
+): ExerciseSlot {
+  const activeRowsChanged =
+    activeSetRowLogState(slot.setRows) !== activeSetRowLogState(nextSetRows);
+  return {
+    ...slot,
+    setRows: nextSetRows,
+    biofeedback: activeRowsChanged ? null : slot.biofeedback,
+    updatedAt: timestamp,
+  };
+}
+
 export function updateSetRowInSlot(
   slot: ExerciseSlot,
   setRowId: string,
@@ -1887,11 +1916,7 @@ export function updateSetRowInSlot(
     return sr;
   });
 
-  return {
-    ...slot,
-    setRows: updatedRows,
-    updatedAt: timestamp,
-  };
+  return applySetRowMutation(slot, updatedRows, timestamp);
 }
 
 export function updateSetRow(
@@ -1990,11 +2015,11 @@ export function addSetRowToSlot(
             deletedAt: null,
           };
 
-          return {
-            ...slot,
-            setRows: [...slot.setRows, newRow],
-            updatedAt: timestamp,
-          };
+          return applySetRowMutation(
+            slot,
+            [...slot.setRows, newRow],
+            timestamp
+          );
         });
 
         return workoutChanged
@@ -2065,15 +2090,11 @@ export function removeSetRowFromSlot(
           workoutChanged = true;
           microChanged = true;
 
-          return {
-            ...slot,
-            setRows: softDeleteSetRowAndRenumber(
-              slot.setRows,
-              setRowId,
-              timestamp
-            ),
-            updatedAt: timestamp,
-          };
+          return applySetRowMutation(
+            slot,
+            softDeleteSetRowAndRenumber(slot.setRows, setRowId, timestamp),
+            timestamp
+          );
         });
 
         return workoutChanged
@@ -2447,6 +2468,97 @@ export function needsPostExerciseBiofeedbackPrompt(
   }
 
   return activeRows.every((sr) => sr.completed);
+}
+
+// JEF-41 / JEF-46: a Set Row is logged — it counts toward the Week N+1
+// Prescription and needs no skipped-sets confirmation — only when it is
+// completed with weight and reps. A 0 load counts (bodyweight); a blank
+// complete or an uncompleted Set Row does not.
+export function isLoggedSetRow(setRow: SetRow): boolean {
+  return (
+    setRow.completed && setRow.loggedLoad !== null && setRow.loggedReps !== null
+  );
+}
+
+// JEF-46: what Today must resolve before a Workout can be finished. Both
+// Today surfaces consult the same gate so they behave identically.
+export interface SkippedSetGroup {
+  readonly exerciseSlotId: string;
+  readonly exerciseName: string;
+  readonly setNumbers: readonly number[];
+}
+
+export type WorkoutFinishGate =
+  | {
+      readonly outcome: 'Blocked';
+      readonly pendingBiofeedbackSlots: readonly ExerciseSlot[];
+      readonly message: string;
+    }
+  | {
+      readonly outcome: 'NeedsSkippedConfirmation';
+      readonly skippedSets: readonly SkippedSetGroup[];
+      readonly message: string;
+    }
+  | { readonly outcome: 'Ready' };
+
+function describeSetNumbers(setNumbers: readonly number[]): string {
+  const label = setNumbers.length === 1 ? 'set' : 'sets';
+  return `${label} ${setNumbers.join(', ')}`;
+}
+
+export function evaluateWorkoutFinishGate(
+  workout: Workout,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): WorkoutFinishGate {
+  const activeSlots = [...workout.exerciseSlots]
+    .filter((slot) => slot.deletedAt === null)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+  const exerciseNameOf = (slot: ExerciseSlot): string =>
+    exercises.find((ex) => ex.id === slot.exerciseId)?.name ??
+    'an assigned Exercise';
+
+  // Saving Post-Exercise Biofeedback is the autoregulation engine's trigger,
+  // so it gates first.
+  const pendingBiofeedbackSlots = activeSlots.filter((slot) =>
+    needsPostExerciseBiofeedbackPrompt(slot)
+  );
+  if (pendingBiofeedbackSlots.length > 0) {
+    return {
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots,
+      message: `Finish is blocked until Post-Exercise Biofeedback is saved for: ${pendingBiofeedbackSlots.map(exerciseNameOf).join(', ')}.`,
+    };
+  }
+
+  const skippedSets: SkippedSetGroup[] = [];
+  for (const slot of activeSlots) {
+    const setNumbers = [...slot.setRows]
+      .filter((sr) => sr.deletedAt === null)
+      .sort((a, b) => a.setNumber - b.setNumber)
+      .filter((sr) => !isLoggedSetRow(sr))
+      .map((sr) => sr.setNumber);
+    if (setNumbers.length > 0) {
+      skippedSets.push({
+        exerciseSlotId: slot.id,
+        exerciseName: exerciseNameOf(slot),
+        setNumbers,
+      });
+    }
+  }
+  if (skippedSets.length > 0) {
+    return {
+      outcome: 'NeedsSkippedConfirmation',
+      skippedSets,
+      message: `These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: ${skippedSets
+        .map(
+          (group) =>
+            `${group.exerciseName} — ${describeSetNumbers(group.setNumbers)}`
+        )
+        .join('; ')}.`,
+    };
+  }
+
+  return { outcome: 'Ready' };
 }
 
 export type JointPainRecommendedAction = 'SwapExercise' | 'ReduceLoadAndSets';
@@ -2830,18 +2942,14 @@ export function previewNextWeekAutoregulation(
   // completed in Week N (completed with weight/reps; 0 load counts), replacing
   // the static frozen count. Missed/unstarted (zero logged) keeps the prior
   // prescription. Clamped to at least one set.
-  const completedSetCount = activeRows.filter(
-    (sr) => sr.completed && sr.loggedLoad !== null && sr.loggedReps !== null
-  ).length;
+  const completedSetCount = activeRows.filter(isLoggedSetRow).length;
   const hasLoggedTraining = completedSetCount > 0;
   const loggedBaselineSetCount = Math.max(1, completedSetCount);
   const baselineSetCount = hasLoggedTraining
     ? loggedBaselineSetCount
     : currentSetCount;
 
-  const completedRows = activeRows.filter(
-    (sr) => sr.completed && sr.loggedLoad !== null && sr.loggedReps !== null
-  );
+  const completedRows = activeRows.filter(isLoggedSetRow);
   const loggedRows =
     completedRows.length > 0
       ? completedRows

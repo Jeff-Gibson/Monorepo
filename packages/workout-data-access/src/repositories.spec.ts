@@ -10,9 +10,12 @@ import {
   calculateWeeklyDirectSets,
   createMaterializedMesocycle,
   DEFAULT_VOLUME_LANDMARKS,
+  ExerciseSlot,
   getDefaultMusclePriorities,
   getExerciseHistoricalPerformance,
   getMesocycleMatrixSummary,
+  needsPostExerciseBiofeedbackPrompt,
+  Mesocycle,
   SEEDED_EXERCISES,
 } from '@monorepo/workout-domain';
 import {
@@ -861,6 +864,156 @@ describe('Seam 2: Async Repository Contracts (SQLite Integration)', () => {
     expect(
       final.microcycles[1].workouts[1].exerciseSlots[0].setRows.length
     ).toBe(2);
+  });
+
+  it('persists JEF-46 re-prompt round-trips: editing, adding or removing a Set Row clears saved Biofeedback in SQLite, and a re-submit overwrites Week W+1', async () => {
+    const db = await createSqliteWorkoutDatabase(':memory:');
+    const mesoRepo = new SqliteMesocycleRepository(db);
+
+    const bench = SEEDED_EXERCISES.find(
+      (e) => e.name === 'Barbell Bench Press'
+    )!;
+    const squat = SEEDED_EXERCISES.find(
+      (e) => e.name === 'High Bar Back Squat'
+    )!;
+
+    const initial = createMaterializedMesocycle({
+      name: 'JEF-46 SQLite Re-prompt',
+      workoutsPerWeek: 2,
+      microcycleCount: 4,
+      loadUnit: 'lbs',
+      startMethod: 'CustomPriorities',
+      musclePriorities: getDefaultMusclePriorities('Maintain'),
+      draftWorkouts: [
+        {
+          dayNumber: 1,
+          label: 'Upper A',
+          slots: [
+            {
+              id: 'j46-sql-1',
+              orderIndex: 1,
+              muscleGroup: 'Chest',
+              exerciseId: bench.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+        {
+          dayNumber: 2,
+          label: 'Lower A',
+          slots: [
+            {
+              id: 'j46-sql-2',
+              orderIndex: 1,
+              muscleGroup: 'Quads',
+              exerciseId: squat.id,
+              week1SetCount: 3,
+              deloadSetCount: 1,
+            },
+          ],
+        },
+      ],
+      now: '2026-12-06T08:00:00.000Z',
+    });
+
+    await mesoRepo.save(initial);
+    const w1d1 = initial.microcycles[0].workouts[0];
+    const slotId = w1d1.exerciseSlots[0].id;
+    const setRowIds = w1d1.exerciseSlots[0].setRows.map((r) => r.id);
+    const biofeedback = { jointPain: 0, pump: 2, workload: 2 } as const;
+    const day1Slot = (m: Mesocycle) =>
+      m.microcycles[0].workouts[0].exerciseSlots[0];
+    const week2Day1Slot = (m: Mesocycle) =>
+      m.microcycles[1].workouts[0].exerciseSlots[0];
+    const activeRows = (slot: ExerciseSlot) =>
+      slot.setRows.filter((r) => r.deletedAt === null);
+    // Every assertion reads through a repository created after the write.
+    const reload = async (): Promise<Mesocycle> =>
+      (await new SqliteMesocycleRepository(db).findById(initial.id))!;
+
+    for (const setRowId of setRowIds) {
+      await mesoRepo.saveSetRow(initial.id, setRowId, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+    await mesoRepo.savePostExerciseBiofeedback(initial.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: slotId,
+      biofeedback,
+    });
+
+    let reloaded = await reload();
+    expect(day1Slot(reloaded).biofeedback).toEqual(biofeedback);
+    expect(activeRows(week2Day1Slot(reloaded))[0].prescription).toEqual({
+      targetRir: 2,
+      targetLoad: 205,
+      targetReps: 8,
+    });
+
+    // 1. Edit a logged load: the saved Biofeedback is cleared and the edit
+    //    persists. Week 2 keeps the first submit until the re-prompt is answered.
+    await mesoRepo.saveSetRow(initial.id, setRowIds[0], { loggedLoad: 210 });
+    reloaded = await reload();
+    expect(day1Slot(reloaded).biofeedback).toBeNull();
+    expect(day1Slot(reloaded).setRows[0].loggedLoad).toBe(210);
+    expect(needsPostExerciseBiofeedbackPrompt(day1Slot(reloaded))).toBe(true);
+    expect(activeRows(week2Day1Slot(reloaded))[0].prescription).toEqual({
+      targetRir: 2,
+      targetLoad: 205,
+      targetReps: 8,
+    });
+
+    // 2. Re-submit: Week 2 is overwritten from the latest logged load.
+    await mesoRepo.savePostExerciseBiofeedback(initial.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: slotId,
+      biofeedback,
+    });
+    reloaded = await reload();
+    expect(day1Slot(reloaded).biofeedback).toEqual(biofeedback);
+    expect(activeRows(week2Day1Slot(reloaded))).toHaveLength(3);
+    expect(
+      activeRows(week2Day1Slot(reloaded)).map((r) => r.prescription)
+    ).toEqual([
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+    ]);
+
+    // 3. Add a Set Row: the saved Biofeedback is cleared; the new row is uncompleted.
+    await mesoRepo.addSetRow(initial.id, slotId);
+    reloaded = await reload();
+    expect(activeRows(day1Slot(reloaded))).toHaveLength(4);
+    expect(day1Slot(reloaded).biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(day1Slot(reloaded))).toBe(false);
+
+    // Answer the re-prompt once the added Set Row is completed.
+    const addedRowId = activeRows(day1Slot(reloaded)).find(
+      (r) => !r.completed
+    )!.id;
+    await mesoRepo.saveSetRow(initial.id, addedRowId, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    await mesoRepo.savePostExerciseBiofeedback(initial.id, {
+      workoutId: w1d1.id,
+      exerciseSlotId: slotId,
+      biofeedback,
+    });
+    reloaded = await reload();
+    expect(day1Slot(reloaded).biofeedback).toEqual(biofeedback);
+    expect(activeRows(week2Day1Slot(reloaded))).toHaveLength(4);
+
+    // 4. Remove a Set Row: cleared again, with no stale Biofeedback restored.
+    await mesoRepo.removeSetRow(initial.id, slotId, addedRowId);
+    reloaded = await reload();
+    expect(activeRows(day1Slot(reloaded))).toHaveLength(3);
+    expect(day1Slot(reloaded).biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(day1Slot(reloaded))).toBe(true);
   });
 
   it('aggregates direct-set Volume Landmarks (1:1 PrimaryMuscleGroup, 0 SecondaryMuscleGroup), e1RM progression, Biofeedback trends, and rolls over a Mesocycle in SQLite carrying forward most recent non-deload working weights into Week 1 Prescriptions while ignoring Deload reductions', async () => {
