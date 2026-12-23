@@ -4620,4 +4620,32 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
         "These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: Barbell Bench Press — sets 2, 3; Chest Dip — set 2.",
     });
   });
+
+  it('is ready to finish once every Exercise Slot is rated and every Set Row is logged', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 2 },
+        { exercise: chestDip, setCount: 1 },
+      ],
+    });
+    const workoutId = day1Workout(meso).id;
+    for (const slot of day1Workout(meso).exerciseSlots) {
+      for (const setRow of slot.setRows) {
+        meso = logSetRow(meso, setRow.id, {
+          loggedLoad: slot.exerciseId === chestDip.id ? 0 : 200,
+          loggedReps: 8,
+          completed: true,
+        });
+      }
+      meso = submitPostExerciseBiofeedback(meso, {
+        workoutId,
+        exerciseSlotId: slot.id,
+        biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+      });
+    }
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Ready',
+    });
+  });
 });

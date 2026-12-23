@@ -2470,7 +2470,7 @@ export function needsPostExerciseBiofeedbackPrompt(
   return activeRows.every((sr) => sr.completed);
 }
 
-// JEF-41 / JEF-46: a Set Row is logged — it counts toward next week's
+// JEF-41 / JEF-46: a Set Row is logged — it counts toward the Week N+1
 // prescription and needs no skipped-sets confirmation — only when it is
 // completed with weight and reps. A 0 load counts (bodyweight); a blank
 // complete or an uncompleted Set Row does not.
