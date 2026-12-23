@@ -4403,4 +4403,78 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(slot.biofeedback).toEqual(saved);
     expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
   });
+
+  const activeSetCount = (
+    meso: Mesocycle,
+    weekNumber: number,
+    dayNumber = 1
+  ): number =>
+    meso.microcycles[weekNumber - 1].workouts[
+      dayNumber - 1
+    ].exerciseSlots[0].setRows.filter((sr) => sr.deletedAt === null).length;
+
+  it('overwrites Week N+1 and the later Deload when Post-Exercise Biofeedback is re-submitted after an edit: the latest logged sets win, never compounding on the earlier prescription', () => {
+    // Soreness 1 + pump 1 + workload 1 on a Grow muscle adds exactly one set
+    // over the logged baseline.
+    const underStimulated: ExerciseBiofeedback = {
+      jointPain: 0,
+      pump: 1,
+      workload: 1,
+    };
+    let meso = buildBlock({ chestPriority: 'Grow', day1Sets: 4 });
+    const workoutId = day1Workout(meso).id;
+    meso = logPreExerciseSoreness(meso, {
+      workoutId,
+      muscleGroup: 'Chest',
+      soreness: 1,
+    });
+    meso = logDay1AndSaveBiofeedback(meso, underStimulated);
+
+    // Four logged sets + one: Week 2 prescribes five sets, and the Deload
+    // week halves that to three.
+    expect(activeSetCount(meso, 2)).toBe(5);
+    expect(activeSetCount(meso, 4)).toBe(3);
+    expect(
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows[0].prescription
+    ).toEqual({ targetRir: 2, targetLoad: 205, targetReps: 8 });
+
+    // The lifter edits after submitting: a heavier load on Set 1, then cuts
+    // Sets 3 and 4. The slot asks for Biofeedback again.
+    let slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[0].id, { loggedLoad: 210 });
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[3].id);
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: underStimulated,
+    });
+
+    // Two logged sets + one: Week 2 is rewritten to three sets — not the
+    // five it already held plus one — at the newly logged load, and the
+    // Deload week follows the rewritten prescription down to two.
+    expect(day1Slot(meso).biofeedback).toEqual(underStimulated);
+    expect(activeSetCount(meso, 2)).toBe(3);
+    const week2SetRows =
+      meso.microcycles[1].workouts[0].exerciseSlots[0].setRows;
+    expect(
+      week2SetRows
+        .filter((sr) => sr.deletedAt === null)
+        .map((sr) => sr.prescription)
+    ).toEqual([
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+      { targetRir: 2, targetLoad: 215, targetReps: 8 },
+    ]);
+    expect(week2SetRows.filter((sr) => sr.deletedAt !== null)).toHaveLength(2);
+    expect(activeSetCount(meso, 4)).toBe(2);
+
+    // Day 2 was never rated: its Week 2 prescription is left alone.
+    expect(activeSetCount(meso, 2, 2)).toBe(3);
+  });
 });
