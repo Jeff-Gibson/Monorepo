@@ -4325,4 +4325,27 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(slot.biofeedback).toBeNull();
     expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
   });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is added, so the extra work is rated before the Workout can be finished', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = addSetRowToSlot(meso, slot.id);
+
+    slot = day1Slot(meso);
+    expect(slot.setRows.filter((sr) => sr.deletedAt === null)).toHaveLength(4);
+    expect(slot.biofeedback).toBeNull();
+    // The added Set Row is not completed yet: the slot prompts once it is.
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+
+    const addedRow = slot.setRows.find((sr) => !sr.completed)!;
+    meso = logSetRow(meso, addedRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
 });
