@@ -4,6 +4,7 @@ import {
   EQUIPMENT_TYPES,
   DEFAULT_VOLUME_LANDMARKS,
   DraftScheduledWorkout,
+  Exercise,
   ExerciseBiofeedback,
   ExerciseSlot,
   Mesocycle,
@@ -4202,15 +4203,26 @@ describe('Seam 1: Slice JEF-41 — Prescriptions follow logged sets into next we
 describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish', () => {
   const bench = SEEDED_EXERCISES.find((e) => e.name === 'Barbell Bench Press')!;
   const squat = SEEDED_EXERCISES.find((e) => e.name === 'High Bar Back Squat')!;
+  const inclineBench = SEEDED_EXERCISES.find(
+    (e) => e.name === 'Incline Dumbbell Bench Press'
+  )!;
+
+  interface SlotSpec {
+    readonly exercise: Exercise;
+    readonly setCount: number;
+  }
 
   interface BlockOptions {
     readonly chestPriority?: MusclePriority;
-    readonly day1Sets?: number;
+    // Day 1 Exercise Slots in order; defaults to one three-set Barbell Bench
+    // Press Exercise Slot.
+    readonly day1Slots?: readonly SlotSpec[];
   }
 
-  // A two-day block: Day 1 is one Barbell Bench Press Exercise Slot, Day 2 one
-  // High Bar Back Squat Exercise Slot.
+  // A two-day block: Day 1 holds the requested Chest Exercise Slots, Day 2
+  // one High Bar Back Squat Exercise Slot.
   function buildBlock(options: BlockOptions = {}): Mesocycle {
+    const day1Slots = options.day1Slots ?? [{ exercise: bench, setCount: 3 }];
     return createMaterializedMesocycle({
       name: 'JEF-46 Re-prompt Block',
       workoutsPerWeek: 2,
@@ -4224,16 +4236,14 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
         {
           dayNumber: 1,
           label: 'Upper A',
-          slots: [
-            {
-              id: 'j46-s1',
-              orderIndex: 1,
-              muscleGroup: 'Chest',
-              exerciseId: bench.id,
-              week1SetCount: options.day1Sets ?? 3,
-              deloadSetCount: 1,
-            },
-          ],
+          slots: day1Slots.map((spec, idx) => ({
+            id: `j46-s${idx + 1}`,
+            orderIndex: idx + 1,
+            muscleGroup: spec.exercise.primaryMuscleGroup,
+            exerciseId: spec.exercise.id,
+            week1SetCount: spec.setCount,
+            deloadSetCount: calculateDeloadSetCount(spec.setCount),
+          })),
         },
         {
           dayNumber: 2,
@@ -4365,7 +4375,7 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
 
   it('keeps saved Post-Exercise Biofeedback when a mutation changes no active Set Row: a patch equal to the current values, an unknown Set Row, an already-removed Set Row, or a refused removal of the last Set Row', () => {
     const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
-    let meso = buildBlock({ day1Sets: 2 });
+    let meso = buildBlock({ day1Slots: [{ exercise: bench, setCount: 2 }] });
     const workoutId = day1Workout(meso).id;
     let slot = day1Slot(meso);
     const removedRowId = slot.setRows[1].id;
@@ -4421,7 +4431,10 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
       pump: 1,
       workload: 1,
     };
-    let meso = buildBlock({ chestPriority: 'Grow', day1Sets: 4 });
+    let meso = buildBlock({
+      chestPriority: 'Grow',
+      day1Slots: [{ exercise: bench, setCount: 4 }],
+    });
     const workoutId = day1Workout(meso).id;
     meso = logPreExerciseSoreness(meso, {
       workoutId,
@@ -4514,5 +4527,42 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(meso.microcycles[1].workouts[0]).toEqual(completedWeek2Day1);
     // The re-submit still ran: the untrained Deload week follows down.
     expect(activeSetCount(meso, 4)).toBe(deloadSetCountBefore - 1);
+  });
+
+  it('blocks finishing while an Exercise Slot still needs Post-Exercise Biofeedback, and names the Exercise Slots that are pending', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 3 },
+        { exercise: inclineBench, setCount: 2 },
+      ],
+    });
+    const workoutId = day1Workout(meso).id;
+    const benchSlot = day1Slot(meso);
+    for (const setRow of benchSlot.setRows) {
+      meso = logSetRow(meso, setRow.id, {
+        loggedLoad: 200,
+        loggedReps: 8,
+        completed: true,
+      });
+    }
+
+    // Barbell Bench Press is fully completed but unrated. The untouched
+    // Incline Dumbbell Bench Press rows come later: Biofeedback gates first.
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots: [day1Slot(meso)],
+      message:
+        'Finish is blocked until Post-Exercise Biofeedback is saved for: Barbell Bench Press.',
+    });
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: benchSlot.id,
+      biofeedback: { jointPain: 0, pump: 2, workload: 2 },
+    });
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso)).outcome).not.toBe(
+      'Blocked'
+    );
   });
 });

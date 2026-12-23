@@ -2470,6 +2470,42 @@ export function needsPostExerciseBiofeedbackPrompt(
   return activeRows.every((sr) => sr.completed);
 }
 
+// JEF-46: what Today must resolve before a Workout can be finished. Both
+// Today surfaces consult the same gate so they behave identically.
+export type WorkoutFinishGate =
+  | {
+      readonly outcome: 'Blocked';
+      readonly pendingBiofeedbackSlots: readonly ExerciseSlot[];
+      readonly message: string;
+    }
+  | { readonly outcome: 'Ready' };
+
+export function evaluateWorkoutFinishGate(
+  workout: Workout,
+  exercises: readonly Exercise[] = SEEDED_EXERCISES
+): WorkoutFinishGate {
+  const pendingBiofeedbackSlots = [...workout.exerciseSlots]
+    .filter((slot) => needsPostExerciseBiofeedbackPrompt(slot))
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+
+  if (pendingBiofeedbackSlots.length > 0) {
+    const names = pendingBiofeedbackSlots
+      .map(
+        (slot) =>
+          exercises.find((ex) => ex.id === slot.exerciseId)?.name ??
+          'an assigned Exercise'
+      )
+      .join(', ');
+    return {
+      outcome: 'Blocked',
+      pendingBiofeedbackSlots,
+      message: `Finish is blocked until Post-Exercise Biofeedback is saved for: ${names}.`,
+    };
+  }
+
+  return { outcome: 'Ready' };
+}
+
 export type JointPainRecommendedAction = 'SwapExercise' | 'ReduceLoadAndSets';
 
 export interface JointPainCoachingAlert {
