@@ -4348,4 +4348,18 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     slot = day1Slot(meso);
     expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
   });
+
+  it('clears saved Post-Exercise Biofeedback when a Set Row is removed, and re-prompts right away when the remaining Set Rows are completed', () => {
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    let slot = day1Slot(meso);
+
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+
+    slot = day1Slot(meso);
+    const activeRows = slot.setRows.filter((sr) => sr.deletedAt === null);
+    expect(activeRows).toHaveLength(2);
+    expect(activeRows.map((sr) => sr.setNumber)).toEqual([1, 2]);
+    expect(slot.biofeedback).toBeNull();
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+  });
 });

@@ -2086,6 +2086,9 @@ export function removeSetRowFromSlot(
               setRowId,
               timestamp
             ),
+            // JEF-46: a removed Set Row changes what the saved Post-Exercise
+            // Biofeedback described, so Today prompts for it again.
+            biofeedback: null,
             updatedAt: timestamp,
           };
         });
