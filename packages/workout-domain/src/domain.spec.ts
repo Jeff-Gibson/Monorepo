@@ -4206,6 +4206,7 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
   const inclineBench = SEEDED_EXERCISES.find(
     (e) => e.name === 'Incline Dumbbell Bench Press'
   )!;
+  const chestDip = SEEDED_EXERCISES.find((e) => e.name === 'Chest Dip')!;
 
   interface SlotSpec {
     readonly exercise: Exercise;
@@ -4564,5 +4565,59 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(evaluateWorkoutFinishGate(day1Workout(meso)).outcome).not.toBe(
       'Blocked'
     );
+  });
+
+  it('asks to confirm the sets that will be logged as skipped, grouped per Exercise Slot: a blank complete and an uncompleted Set Row are skipped even with weight and reps, while a completed Set Row at 0 load is logged', () => {
+    let meso = buildBlock({
+      day1Slots: [
+        { exercise: bench, setCount: 3 },
+        { exercise: chestDip, setCount: 2 },
+      ],
+    });
+    const [benchSlot, dipSlot] = day1Workout(meso).exerciseSlots;
+    const [benchSet1, benchSet2, benchSet3] = benchSlot.setRows;
+    const [dipSet1, dipSet2] = dipSlot.setRows;
+
+    meso = updateSetRow(meso, benchSet1.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    // Marked done with no weight or reps.
+    meso = updateSetRow(meso, benchSet2.id, {
+      loggedLoad: null,
+      loggedReps: null,
+      completed: true,
+    });
+    // Weight and reps carried forward from Set 1, but not marked done.
+    meso = updateSetRow(meso, benchSet3.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: false,
+    });
+    // A bodyweight Exercise logs 0 load.
+    meso = updateSetRow(meso, dipSet1.id, {
+      loggedLoad: 0,
+      loggedReps: 12,
+      completed: true,
+    });
+
+    expect(evaluateWorkoutFinishGate(day1Workout(meso))).toEqual({
+      outcome: 'NeedsSkippedConfirmation',
+      skippedSets: [
+        {
+          exerciseSlotId: benchSlot.id,
+          exerciseName: 'Barbell Bench Press',
+          setNumbers: [2, 3],
+        },
+        {
+          exerciseSlotId: dipSlot.id,
+          exerciseName: 'Chest Dip',
+          setNumbers: [2],
+        },
+      ],
+      message:
+        "These sets have no weight or reps, or aren't marked done. They'll be logged as skipped and won't count toward next week: Barbell Bench Press — sets 2, 3; Chest Dip — set 2.",
+    });
   });
 });
