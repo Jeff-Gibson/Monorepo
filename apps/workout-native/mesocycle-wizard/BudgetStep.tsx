@@ -18,14 +18,20 @@ interface BudgetStepProps {
 
 /**
  * Step 2 — the Recovery Budget meter plus one segmented control per
- * Muscle Group. Lowering a priority frees points; the shell's Next
- * action stays disabled while the budget is over.
+ * Muscle Group, with each choice's weekly set trajectory under the
+ * muscle name so Emphasize visibly out-ramps Grow even where week 1
+ * matches. Lowering a priority frees points; the shell's Next action
+ * stays disabled while the budget is over.
  */
 export function BudgetStep({
   wizard,
   onSelectMusclePriority,
 }: BudgetStepProps): React.ReactElement {
   const meter = getRecoveryBudgetMeter(wizard.recoveryBudget);
+  const rows = getMusclePriorityRows(
+    wizard.musclePriorities,
+    wizard.structure.microcycleCount
+  );
 
   return (
     <>
@@ -52,9 +58,14 @@ export function BudgetStep({
         </View>
       </View>
 
-      {getMusclePriorityRows(wizard.musclePriorities).map((row) => (
+      {rows.map((row) => (
         <View key={row.muscleGroup} style={styles.priorityRow}>
-          <Text style={styles.priorityRowHead}>{row.muscleGroup}</Text>
+          <View style={styles.priorityRowHead}>
+            <Text style={styles.priorityRowTitle}>{row.muscleGroup}</Text>
+            <Text style={styles.priorityRowTrajectory}>
+              {row.trajectoryLabel}
+            </Text>
+          </View>
           <View style={styles.prioritySegment}>
             {MUSCLE_PRIORITY_SEGMENT_OPTIONS.map((option) => {
               const isActive = row.priority === option;
@@ -140,9 +151,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   priorityRowHead: {
+    gap: 2,
+  },
+  priorityRowTitle: {
     color: PALETTE.text,
     fontSize: 14,
     fontWeight: '700',
+  },
+  priorityRowTrajectory: {
+    color: PALETTE.lime,
+    fontSize: 11,
   },
   prioritySegment: {
     flexDirection: 'row',

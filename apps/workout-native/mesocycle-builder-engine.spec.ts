@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateDeloadSetCount,
   createCustomExercise,
   createDefaultEquipmentProfile,
   createMaterializedMesocycle,
@@ -15,9 +16,11 @@ import {
   findUnfilledSlots,
   getMesocycleBuilderExerciseChoices,
   addMesocycleBuilderExerciseSlot,
+  regenerateMesocycleBuilderDay,
   removeMesocycleBuilderExerciseSlot,
   replaceMesocycleBuilderSlotExercise,
   reorderMesocycleBuilderExerciseSlots,
+  retreatMesocycleBuilderStep,
   saveMesocycle,
   startMesocycleBuilder,
   updateMesocycleBuilderMusclePriorities,
@@ -341,6 +344,253 @@ describe('mesocycle builder engine', () => {
 
       const slots = advanceMesocycleBuilderStep(corrected);
       expect(slots.step).toBe('Slots');
+    });
+  });
+
+  describe('back navigation and regeneration', () => {
+    function makeUpperLowerSlotsState() {
+      return advanceMesocycleBuilderStep(
+        advanceMesocycleBuilderStep(
+          updateMesocycleBuilderStructure(
+            startMesocycleBuilder({
+              startMethod: 'CustomPriorities',
+              exercises: SEEDED_EXERCISES,
+            }),
+            { name: 'Winter Block', workoutsPerWeek: 4 }
+          )
+        )
+      );
+    }
+
+    it('retreats from Slots back to Budget with the draft and edit marks intact, and is a no-op elsewhere', () => {
+      const setup = updateMesocycleBuilderStructure(
+        startMesocycleBuilder({
+          startMethod: 'CustomPriorities',
+          exercises: SEEDED_EXERCISES,
+        }),
+        { name: 'Winter Block' }
+      );
+      const budget = advanceMesocycleBuilderStep(setup);
+      expect(retreatMesocycleBuilderStep(setup)).toBe(setup);
+      expect(retreatMesocycleBuilderStep(budget)).toBe(budget);
+
+      const slots = advanceMesocycleBuilderStep(budget);
+      const edited = removeMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 1,
+        slotId: slots.draftWorkouts[0].slots[0].id,
+      });
+
+      const retreated = retreatMesocycleBuilderStep(edited);
+      expect(retreated.step).toBe('Budget');
+      // The draft survives so re-advancing can preserve the edited day.
+      expect(retreated.draftWorkouts).toBe(edited.draftWorkouts);
+      expect(retreated.editedDayNumbers).toEqual([1]);
+      expect(retreated.canAdvance).toBe(true);
+      expect(retreated.canSave).toBe(false);
+    });
+
+    it('regenerates only untouched days when priorities change mid-wizard, preserving edited days wholesale', () => {
+      const slots = makeUpperLowerSlotsState();
+      expect(slots.editedDayNumbers).toEqual([]);
+
+      // The lifter removes Day 1's Chest slot, marking the day edited.
+      const dayOneBefore = slots.draftWorkouts[0];
+      const edited = removeMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 1,
+        slotId: dayOneBefore.slots[0].id,
+      });
+      expect(edited.editedDayNumbers).toEqual([1]);
+      expect(edited.draftWorkouts[0].slots).toHaveLength(
+        dayOneBefore.slots.length - 1
+      );
+
+      // Back to Budget, Chest becomes Emphasize, then re-advance.
+      const rethought = updateMesocycleBuilderMusclePriorities(
+        retreatMesocycleBuilderStep(edited),
+        { Chest: 'Emphasize' }
+      );
+      const regenerated = advanceMesocycleBuilderStep(rethought);
+      expect(regenerated.step).toBe('Slots');
+      expect(regenerated.editedDayNumbers).toEqual([1]);
+
+      // The edited day survives regeneration byte-for-byte — same slot
+      // objects, no Chest — exactly the lifter's curated Day 1.
+      expect(regenerated.draftWorkouts[0]).toBe(edited.draftWorkouts[0]);
+      expect(regenerated.draftWorkouts[0].slots.map((s) => s.id)).toEqual(
+        edited.draftWorkouts[0].slots.map((s) => s.id)
+      );
+      expect(
+        regenerated.draftWorkouts[0].slots.some(
+          (s) => s.muscleGroup === 'Chest'
+        )
+      ).toBe(false);
+
+      // Untouched days re-fill to the new priorities: Day 3 now carries
+      // the Emphasized Chest slot (and only Day 3 — Day 1 opted out of
+      // chest work by removing the slot, and that choice survives).
+      const regeneratedDayThree = regenerated.draftWorkouts[2];
+      expect(regeneratedDayThree.slots.map((s) => s.muscleGroup)).toContain(
+        'Chest'
+      );
+      const chestSlotCount = regenerated.draftWorkouts.reduce(
+        (sum, day) =>
+          sum + day.slots.filter((s) => s.muscleGroup === 'Chest').length,
+        0
+      );
+      expect(chestSlotCount).toBe(1);
+
+      // Every slot remains filled, so Save stays available.
+      expect(regenerated.canSave).toBe(true);
+      expect(findUnfilledSlots(regenerated.draftWorkouts)).toEqual([]);
+    });
+
+    it('regenerates every day and clears the edit marks when re-advancing without edits', () => {
+      const slots = makeUpperLowerSlotsState();
+
+      // Re-advancing an untouched draft reproduces the canonical plan.
+      const retreated = retreatMesocycleBuilderStep(slots);
+      const regenerated = advanceMesocycleBuilderStep(retreated);
+      expect(regenerated.editedDayNumbers).toEqual([]);
+      expect(regenerated.draftWorkouts).toHaveLength(4);
+      for (const day of regenerated.draftWorkouts) {
+        for (const slot of day.slots) {
+          expect(slot.exerciseId).not.toBeNull();
+        }
+      }
+    });
+
+    it('regenerates one edited day on demand, clearing its edit mark and leaving every other day untouched', () => {
+      const slots = makeUpperLowerSlotsState();
+      const edited = removeMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 1,
+        slotId: slots.draftWorkouts[0].slots[0].id,
+      });
+      const rethought = updateMesocycleBuilderMusclePriorities(
+        retreatMesocycleBuilderStep(edited),
+        { Chest: 'Emphasize' }
+      );
+      const regenerated = advanceMesocycleBuilderStep(rethought);
+
+      // The per-day regenerate opts Day 1 back into the current plan.
+      const dayOptedIn = regenerateMesocycleBuilderDay(regenerated, {
+        dayNumber: 1,
+      });
+      expect(dayOptedIn.editedDayNumbers).toEqual([]);
+      expect(dayOptedIn.draftWorkouts[1]).toBe(regenerated.draftWorkouts[1]);
+      expect(dayOptedIn.draftWorkouts[2]).toBe(regenerated.draftWorkouts[2]);
+      expect(dayOptedIn.draftWorkouts[3]).toBe(regenerated.draftWorkouts[3]);
+
+      // Day 1 now matches the canonical Emphasized generation: Chest is
+      // back, alongside the rebalanced upper-body layout.
+      const dayOne = dayOptedIn.draftWorkouts[0];
+      expect(dayOne.slots.map((s) => s.muscleGroup)).toEqual([
+        'Chest',
+        'Back',
+        'Front Delts',
+        'Side Delts',
+        'Biceps',
+        'Biceps',
+        'Traps',
+      ]);
+      for (const slot of dayOne.slots) {
+        expect(slot.exerciseId).not.toBeNull();
+        expect(slot.week1SetCount).toBe(3);
+        expect(slot.deloadSetCount).toBe(2);
+      }
+
+      // An unknown day is a no-op returning the same state.
+      expect(
+        regenerateMesocycleBuilderDay(regenerated, { dayNumber: 99 })
+      ).toBe(regenerated);
+    });
+  });
+
+  describe('edited-day marking', () => {
+    function makeSlotsState() {
+      return advanceMesocycleBuilderStep(
+        advanceMesocycleBuilderStep(
+          updateMesocycleBuilderStructure(
+            startMesocycleBuilder({
+              startMethod: 'CustomPriorities',
+              exercises: SEEDED_EXERCISES,
+            }),
+            { name: 'Winter Block' }
+          )
+        )
+      );
+    }
+
+    it('marks the day edited from add, remove, replace, and reorder — and never from no-ops', () => {
+      const slots = makeSlotsState();
+
+      // Removing a slot marks only that day.
+      const removed = removeMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 2,
+        slotId: slots.draftWorkouts[1].slots[0].id,
+      });
+      expect(removed.editedDayNumbers).toEqual([2]);
+
+      // Removing a slot that does not exist marks nothing.
+      const noopRemove = removeMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 2,
+        slotId: 'does-not-exist',
+      });
+      expect(noopRemove.editedDayNumbers).toEqual([]);
+
+      // Appending an Exercise marks the day.
+      const calfRaise = slots.exercises.find(
+        (ex) => ex.name === 'Standing Calf Raise'
+      )!;
+      const added = addMesocycleBuilderExerciseSlot(slots, {
+        dayNumber: 3,
+        exerciseId: calfRaise.id,
+      });
+      expect(added.editedDayNumbers).toEqual([3]);
+
+      // Replacing with a different Exercise marks the day; replacing with
+      // the Exercise already in the slot does not.
+      const dayOneSlot = slots.draftWorkouts[0].slots[0];
+      const currentExercise = slots.exercises.find(
+        (ex) => ex.id === dayOneSlot.exerciseId
+      )!;
+      const replacement = slots.exercises.find(
+        (ex) =>
+          ex.primaryMuscleGroup === currentExercise.primaryMuscleGroup &&
+          ex.id !== currentExercise.id
+      )!;
+      const replaced = replaceMesocycleBuilderSlotExercise(slots, {
+        dayNumber: 1,
+        slotId: dayOneSlot.id,
+        exerciseId: replacement.id,
+      });
+      expect(replaced.editedDayNumbers).toEqual([1]);
+      const sameExerciseNoop = replaceMesocycleBuilderSlotExercise(slots, {
+        dayNumber: 1,
+        slotId: dayOneSlot.id,
+        exerciseId: dayOneSlot.exerciseId as string,
+      });
+      expect(sameExerciseNoop.editedDayNumbers).toEqual([]);
+
+      // A genuine reorder marks the day; requesting the current order
+      // does not.
+      const dayOneIds = slots.draftWorkouts[0].slots.map((s) => s.id);
+      const reordered = reorderMesocycleBuilderExerciseSlots(slots, {
+        dayNumber: 1,
+        orderedSlotIds: [...dayOneIds].reverse(),
+      });
+      expect(reordered.editedDayNumbers).toEqual([1]);
+      const sameOrderNoop = reorderMesocycleBuilderExerciseSlots(slots, {
+        dayNumber: 1,
+        orderedSlotIds: dayOneIds,
+      });
+      expect(sameOrderNoop.editedDayNumbers).toEqual([]);
+
+      // A day already marked is not double-listed.
+      const removedTwice = removeMesocycleBuilderExerciseSlot(removed, {
+        dayNumber: 2,
+        slotId: removed.draftWorkouts[1].slots[0].id,
+      });
+      expect(removedTwice.editedDayNumbers).toEqual([2]);
     });
   });
 
@@ -747,7 +997,8 @@ describe('mesocycle builder engine', () => {
         ).toBe(true);
       });
 
-      // The Deload halves the working sets, floor to a minimum of one.
+      // The Deload cuts every Exercise to a rounded half of its Week-1
+      // sets (a 3-set Exercise deloads at 2, never a two-thirds cut).
       const deloadDayOne = deload.workouts.find(
         (w) => w.dayNumber === draftDayOne.dayNumber
       );
@@ -760,7 +1011,7 @@ describe('mesocycle builder engine', () => {
           throw new Error('fixture setup failed: deload slot missing');
         }
         expect(deloadSlot.setRows).toHaveLength(
-          Math.max(1, Math.floor(draftSlot.week1SetCount / 2))
+          calculateDeloadSetCount(draftSlot.week1SetCount)
         );
         expect(
           deloadSlot.setRows.every((sr) => sr.prescription.targetRir === 4)

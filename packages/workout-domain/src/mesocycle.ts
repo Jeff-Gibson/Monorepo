@@ -6,7 +6,10 @@ import {
   MuscleGroup,
   MusclePriority,
   PrimaryMuscleGroup,
+  PRIORITIZED_VOLUME_CEILINGS,
+  PrioritizedVolumeCeilings,
   VolumeLandmarks,
+  WEEK1_SETS_PER_EXERCISE,
 } from './types';
 
 export type LoadUnit = 'lbs' | 'kg';
@@ -480,11 +483,141 @@ export function getWeek1TargetDirectSets(
     Record<MuscleGroup, VolumeLandmarks>
   > = DEFAULT_VOLUME_LANDMARKS
 ): number {
+  // Week-1 seeds sit at the closest multiple of three to the published
+  // band top — MV for Maintain, MEV for Grow and Emphasize alike. The
+  // multiple-of-three rule is what makes every suggested Exercise start
+  // at exactly WEEK1_SETS_PER_EXERCISE sets and keeps Exercise counts
+  // whole. No artificial floor: the verified band tops all seed at
+  // three or more, so no muscle vanishes at Maintain.
   const landmarks = landmarksMap[muscleGroup];
-  if (priority === 'Maintain') {
-    return landmarks.mv;
+  const bandTop = priority === 'Maintain' ? landmarks.mv : landmarks.mev;
+  return (
+    Math.round(bandTop / WEEK1_SETS_PER_EXERCISE) * WEEK1_SETS_PER_EXERCISE
+  );
+}
+
+/**
+ * The standard Deload cut: half the current set count, rounded, with a
+ * one-set floor. Rounding — not flooring — is the convention, so a
+ * 3-set Exercise deloads at 2 sets, a real half rather than a
+ * two-thirds cut. Loads stay near week-1 values and the Deload week
+ * targets 4 RIR.
+ */
+export function calculateDeloadSetCount(setCount: number): number {
+  return Math.max(1, Math.round(setCount / 2));
+}
+
+/**
+ * How many Exercises a muscle's Week-1 target seeds: the target is a
+ * multiple of three by landmark law, and each Exercise carries exactly
+ * three sets, so the count is the target divided by three.
+ */
+export function getWeek1ExerciseCount(targetWeeklySets: number): number {
+  return Math.floor(targetWeeklySets / WEEK1_SETS_PER_EXERCISE);
+}
+
+/**
+ * Per-priority weekly set ramp: Maintain never ramps, Grow adds one set
+ * per week, Emphasize adds two. These deltas also drive the live
+ * biofeedback autoregulation (calculateVolumeSetDelta).
+ */
+export const MUSCLE_PRIORITY_WEEKLY_SET_DELTAS: Readonly<
+  Record<MusclePriority, number>
+> = {
+  Maintain: 0,
+  Grow: 1,
+  Emphasize: 2,
+};
+
+/**
+ * An Emphasized muscle distributes its Exercises across at most this
+ * many days per week — focus days first, then the least-loaded other
+ * days, capped by the plan's weekly Workout count.
+ */
+export const MAX_EMPHASIZED_FREQUENCY_DAYS_PER_WEEK = 3;
+
+/**
+ * Where a muscle's weekly ramp stops: Grow ramps toward the normal MRV
+ * point; Emphasize ramps toward the prioritized MRV*P ceiling. Maintain
+ * never ramps, so its ceiling is its own seed.
+ */
+export function calculateVolumeRampCeiling(
+  muscleGroup: MuscleGroup,
+  priority: MusclePriority,
+  landmarksMap: Readonly<
+    Record<MuscleGroup, VolumeLandmarks>
+  > = DEFAULT_VOLUME_LANDMARKS,
+  prioritizedCeilingsMap: Readonly<
+    Record<MuscleGroup, PrioritizedVolumeCeilings>
+  > = PRIORITIZED_VOLUME_CEILINGS
+): number {
+  if (priority === 'Emphasize') {
+    return prioritizedCeilingsMap[muscleGroup].prioritizedMrv;
   }
-  return landmarks.mev;
+  if (priority === 'Grow') {
+    return landmarksMap[muscleGroup].mrv;
+  }
+  return getWeek1TargetDirectSets(muscleGroup, 'Maintain', landmarksMap);
+}
+
+export interface WeeklyVolumeTrajectoryPoint {
+  readonly weekNumber: number;
+  readonly targetSets: number;
+  readonly isDeload: boolean;
+}
+
+/**
+ * The week-by-week set arc a priority buys: the Week-1 seed, the
+ * per-priority ramp (+0 / +1 / +2 sets per accumulation week) capped at
+ * the priority's ramp ceiling, and the final Deload week at half the
+ * last accumulation target, rounded. This is the planning trajectory the
+ * Budget step shows so the levels visibly differ at selection time;
+ * live weeks still autoregulate off biofeedback.
+ */
+export function calculateMuscleVolumeTrajectory(
+  muscleGroup: MuscleGroup,
+  priority: MusclePriority,
+  microcycleCount: number,
+  landmarksMap: Readonly<
+    Record<MuscleGroup, VolumeLandmarks>
+  > = DEFAULT_VOLUME_LANDMARKS,
+  prioritizedCeilingsMap: Readonly<
+    Record<MuscleGroup, PrioritizedVolumeCeilings>
+  > = PRIORITIZED_VOLUME_CEILINGS
+): readonly WeeklyVolumeTrajectoryPoint[] {
+  const rirSchedule = calculateRirSchedule(microcycleCount);
+  const seed = getWeek1TargetDirectSets(muscleGroup, priority, landmarksMap);
+  const delta = MUSCLE_PRIORITY_WEEKLY_SET_DELTAS[priority];
+  const ceiling = calculateVolumeRampCeiling(
+    muscleGroup,
+    priority,
+    landmarksMap,
+    prioritizedCeilingsMap
+  );
+
+  const points: WeeklyVolumeTrajectoryPoint[] = [];
+  let lastAccumulationSets = seed;
+  for (const item of rirSchedule) {
+    if (item.isDeload) {
+      points.push({
+        weekNumber: item.weekNumber,
+        targetSets: calculateDeloadSetCount(lastAccumulationSets),
+        isDeload: true,
+      });
+      continue;
+    }
+    const rampedSets =
+      item.weekNumber === 1
+        ? seed
+        : Math.min(ceiling, seed + delta * (item.weekNumber - 1));
+    lastAccumulationSets = rampedSets;
+    points.push({
+      weekNumber: item.weekNumber,
+      targetSets: rampedSets,
+      isDeload: false,
+    });
+  }
+  return points;
 }
 
 export interface DraftExerciseSlot {
@@ -550,6 +683,11 @@ export function generateDraftWorkoutSchedule(
     week1SetCount: number;
   }[][] = workoutBlueprints.map(() => []);
 
+  // Day-selection order for a muscle's Exercises: least-loaded day
+  // first, ties keeping blueprint order.
+  const byLeastLoadedDay = (a: number, b: number): number =>
+    workoutSlots[a]!.length - workoutSlots[b]!.length || a - b;
+
   for (const muscle of MUSCLE_GROUPS) {
     const priority = input.musclePriorities[muscle] ?? 'Maintain';
     const targetSets = getWeek1TargetDirectSets(muscle, priority, landmarksMap);
@@ -557,35 +695,61 @@ export function generateDraftWorkoutSchedule(
       continue;
     }
 
-    const eligibleWorkoutIndices: number[] = [];
+    // Week-1 targets are multiples of three by landmark law, so the
+    // Exercise count is whole and every Exercise starts at exactly
+    // WEEK1_SETS_PER_EXERCISE sets.
+    const exerciseCount = getWeek1ExerciseCount(targetSets);
+
+    const focusDayIndices: number[] = [];
+    const otherDayIndices: number[] = [];
     workoutBlueprints.forEach((bp, idx) => {
       if (bp.focusMuscles.includes(muscle)) {
-        eligibleWorkoutIndices.push(idx);
+        focusDayIndices.push(idx);
+      } else {
+        otherDayIndices.push(idx);
       }
     });
-    if (eligibleWorkoutIndices.length === 0) {
-      workoutBlueprints.forEach((_, idx) => eligibleWorkoutIndices.push(idx));
+
+    // Grow and Maintain keep the split's character: their Exercises stay
+    // on the split's focus days. An Emphasized muscle spreads across up
+    // to three days — focus days first, then the least-loaded other
+    // days — capped by the plan's weekly Workout count. Oversize
+    // single-day stacks become impossible by construction: no day can
+    // hold more Exercises of one muscle than the even spread allows.
+    let candidateDayIndices: number[];
+    if (priority === 'Emphasize') {
+      const dayCap = Math.min(
+        MAX_EMPHASIZED_FREQUENCY_DAYS_PER_WEEK,
+        workoutBlueprints.length
+      );
+      candidateDayIndices = [
+        ...[...focusDayIndices].sort(byLeastLoadedDay),
+        ...[...otherDayIndices].sort(byLeastLoadedDay),
+      ].slice(0, dayCap);
+    } else {
+      candidateDayIndices = [...focusDayIndices].sort(byLeastLoadedDay);
+      if (candidateDayIndices.length === 0) {
+        candidateDayIndices = [...otherDayIndices].sort(byLeastLoadedDay);
+      }
     }
 
-    const desiredSlotCount = Math.min(
-      targetSets,
-      targetSets >= 8
-        ? Math.min(Math.max(2, eligibleWorkoutIndices.length), 3)
-        : targetSets >= 4
-          ? Math.min(2, eligibleWorkoutIndices.length)
-          : 1
-    );
-
-    const baseSets = Math.floor(targetSets / desiredSlotCount);
-    const remainder = targetSets % desiredSlotCount;
-
-    for (let s = 0; s < desiredSlotCount; s++) {
-      const setCount = baseSets + (s < remainder ? 1 : 0);
-      const workoutIdx =
-        eligibleWorkoutIndices[s % eligibleWorkoutIndices.length];
-      workoutSlots[workoutIdx].push({
+    // Spread the Exercises evenly over the candidate days: each lands
+    // on the candidate holding the fewest of this muscle's Exercises
+    // so far, so the muscle's per-day volume stays balanced.
+    const exercisesPerCandidateDay = candidateDayIndices.map(() => 0);
+    for (let s = 0; s < exerciseCount; s++) {
+      let targetIdx = 0;
+      for (let c = 1; c < candidateDayIndices.length; c++) {
+        if (
+          exercisesPerCandidateDay[c]! < exercisesPerCandidateDay[targetIdx]!
+        ) {
+          targetIdx = c;
+        }
+      }
+      exercisesPerCandidateDay[targetIdx] += 1;
+      workoutSlots[candidateDayIndices[targetIdx]!].push({
         muscleGroup: muscle,
-        week1SetCount: setCount,
+        week1SetCount: WEEK1_SETS_PER_EXERCISE,
       });
     }
   }
@@ -599,7 +763,7 @@ export function generateDraftWorkoutSchedule(
         muscleGroup: slot.muscleGroup,
         exerciseId: null,
         week1SetCount: slot.week1SetCount,
-        deloadSetCount: Math.max(1, Math.floor(slot.week1SetCount / 2)),
+        deloadSetCount: calculateDeloadSetCount(slot.week1SetCount),
       })
     );
 
@@ -772,15 +936,15 @@ export interface AppendExerciseSlotToDraftWorkoutInput {
   readonly dayNumber: number;
   readonly exerciseId: string;
   readonly exercises?: readonly Exercise[];
-  readonly musclePriorities?: Readonly<Record<MuscleGroup, MusclePriority>>;
-  readonly volumeLandmarks?: Readonly<Record<MuscleGroup, VolumeLandmarks>>;
 }
 
 // Build-time slot addition: the chosen Exercise appends as a new Draft Exercise
 // Slot at the end of the day with the next orderIndex, its Muscle Group from the
-// Exercise's Primary Muscle Group, the standard per-Exercise week-1 set count for
-// that muscle/priority, and a Deload count from the same rounding rule the
-// generator uses. Returns the input array unchanged when the day does not exist.
+// Exercise's Primary Muscle Group, the standard per-Exercise Week-1 set count
+// (WEEK1_SETS_PER_EXERCISE — priority drives how many Exercises a muscle gets,
+// never how many sets each carries), and a Deload count from the same rounding
+// rule the generator uses. Returns the input array unchanged when the day does
+// not exist.
 export function appendExerciseSlotToDraftWorkout(
   draftWorkouts: readonly DraftScheduledWorkout[],
   input: AppendExerciseSlotToDraftWorkoutInput
@@ -799,13 +963,8 @@ export function appendExerciseSlotToDraftWorkout(
   }
 
   const muscleGroup = exercise.primaryMuscleGroup;
-  const priority = input.musclePriorities?.[muscleGroup] ?? 'Maintain';
-  const week1SetCount = getWeek1TargetDirectSets(
-    muscleGroup,
-    priority,
-    input.volumeLandmarks ?? DEFAULT_VOLUME_LANDMARKS
-  );
-  const deloadSetCount = Math.max(1, Math.floor(week1SetCount / 2));
+  const week1SetCount = WEEK1_SETS_PER_EXERCISE;
+  const deloadSetCount = calculateDeloadSetCount(week1SetCount);
   const nextOrderIndex =
     targetWorkout.slots.reduce((max, s) => Math.max(max, s.orderIndex), 0) + 1;
 
@@ -967,7 +1126,7 @@ export function createMaterializedMesocycle(
 
           const exerciseSlotId = generateUuidV4();
           const setCount = rirItem.isDeload
-            ? Math.max(1, Math.floor(draftSlot.week1SetCount / 2))
+            ? calculateDeloadSetCount(draftSlot.week1SetCount)
             : draftSlot.week1SetCount;
 
           const seeded =
@@ -2745,7 +2904,7 @@ export function previewNextWeekAutoregulation(
         });
 
   const nextSetCount = isNextWeekDeload
-    ? Math.max(1, Math.floor(baselineSetCount / 2))
+    ? calculateDeloadSetCount(baselineSetCount)
     : Math.max(1, baselineSetCount + setDelta);
 
   const coachingAlert = evaluateJointPainCoachingAlert(input.biofeedback);
@@ -2870,10 +3029,7 @@ export function submitPostExerciseBiofeedback(
       // 3. Final Deload Week (if later than W+1): keep Deload prescription seeded from latest progression at ~50% set count
       if (micro.isDeload && micro.weekNumber > currentWeekNumber + 1) {
         let microChanged = false;
-        const deloadSetCount = Math.max(
-          1,
-          Math.floor(forecast.nextSetCount / 2)
-        );
+        const deloadSetCount = calculateDeloadSetCount(forecast.nextSetCount);
 
         const workouts = micro.workouts.map((workout) => {
           if (
@@ -3576,7 +3732,7 @@ export function extractClonedDraftScheduleFromMesocycle(
         muscleGroup: slot.muscleGroup,
         exerciseId: slot.exerciseId,
         week1SetCount: computedSetCount,
-        deloadSetCount: Math.max(1, Math.floor(computedSetCount / 2)),
+        deloadSetCount: calculateDeloadSetCount(computedSetCount),
       };
     });
 
