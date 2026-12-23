@@ -4362,4 +4362,45 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     expect(slot.biofeedback).toBeNull();
     expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
   });
+
+  it('keeps saved Post-Exercise Biofeedback when a mutation changes no active Set Row: a patch equal to the current values, an unknown Set Row, an already-removed Set Row, or a refused removal of the last Set Row', () => {
+    const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
+    let meso = buildBlock({ day1Sets: 2 });
+    const workoutId = day1Workout(meso).id;
+    let slot = day1Slot(meso);
+    const removedRowId = slot.setRows[1].id;
+    // Cut Set 2 before any Biofeedback exists, leaving a one-row Exercise Slot.
+    meso = removeSetRowFromSlot(meso, slot.id, removedRowId);
+
+    const remainingRow = day1Slot(meso).setRows.find(
+      (sr) => sr.deletedAt === null
+    )!;
+    meso = logSetRow(meso, remainingRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: saved,
+    });
+
+    slot = day1Slot(meso);
+    meso = updateSetRow(meso, remainingRow.id, {
+      loggedLoad: 200,
+      loggedReps: 8,
+      completed: true,
+    });
+    meso = updateSetRow(meso, 'no-such-set-row', { loggedLoad: 210 });
+    meso = updateSetRow(meso, removedRowId, {
+      loggedLoad: 210,
+      completed: true,
+    });
+    meso = removeSetRowFromSlot(meso, slot.id, remainingRow.id);
+
+    slot = day1Slot(meso);
+    expect(slot.biofeedback).toEqual(saved);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(false);
+  });
 });

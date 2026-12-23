@@ -1810,6 +1810,35 @@ export interface SetRowPatch {
   readonly completed?: boolean;
 }
 
+// JEF-46: which Set Rows are active and what each one logged (load, reps,
+// completed flag). Saved Post-Exercise Biofeedback stays valid only while
+// this is unchanged.
+function activeSetRowLogState(setRows: readonly SetRow[]): string {
+  return setRows
+    .filter((sr) => sr.deletedAt === null)
+    .map((sr) => `${sr.id}:${sr.loggedLoad}:${sr.loggedReps}:${sr.completed}`)
+    .join('|');
+}
+
+// Applies a logging mutation (edit, toggle completed, add or remove a Set
+// Row) to an Exercise Slot. Saved Post-Exercise Biofeedback describes the
+// Set Rows as they were logged, so a mutation that changes the active rows
+// clears it and Today prompts again; a no-op leaves it in place.
+function applySetRowMutation(
+  slot: ExerciseSlot,
+  nextSetRows: readonly SetRow[],
+  timestamp: string
+): ExerciseSlot {
+  const activeRowsChanged =
+    activeSetRowLogState(slot.setRows) !== activeSetRowLogState(nextSetRows);
+  return {
+    ...slot,
+    setRows: nextSetRows,
+    biofeedback: activeRowsChanged ? null : slot.biofeedback,
+    updatedAt: timestamp,
+  };
+}
+
 export function updateSetRowInSlot(
   slot: ExerciseSlot,
   setRowId: string,
@@ -1887,22 +1916,7 @@ export function updateSetRowInSlot(
     return sr;
   });
 
-  const updatedTargetRow = updatedRows.find((sr) => sr.id === setRowId)!;
-
-  return {
-    ...slot,
-    setRows: updatedRows,
-    // JEF-46: saved Post-Exercise Biofeedback describes the Set Rows as they
-    // were logged. Toggling a Set Row or editing its logged load or reps
-    // makes it stale, so it is cleared and Today prompts again.
-    biofeedback:
-      updatedTargetRow.loggedLoad !== targetRow.loggedLoad ||
-      updatedTargetRow.loggedReps !== targetRow.loggedReps ||
-      updatedTargetRow.completed !== targetRow.completed
-        ? null
-        : slot.biofeedback,
-    updatedAt: timestamp,
-  };
+  return applySetRowMutation(slot, updatedRows, timestamp);
 }
 
 export function updateSetRow(
@@ -2001,14 +2015,11 @@ export function addSetRowToSlot(
             deletedAt: null,
           };
 
-          return {
-            ...slot,
-            setRows: [...slot.setRows, newRow],
-            // JEF-46: an added Set Row changes what the saved Post-Exercise
-            // Biofeedback described, so Today prompts for it again.
-            biofeedback: null,
-            updatedAt: timestamp,
-          };
+          return applySetRowMutation(
+            slot,
+            [...slot.setRows, newRow],
+            timestamp
+          );
         });
 
         return workoutChanged
@@ -2079,18 +2090,11 @@ export function removeSetRowFromSlot(
           workoutChanged = true;
           microChanged = true;
 
-          return {
-            ...slot,
-            setRows: softDeleteSetRowAndRenumber(
-              slot.setRows,
-              setRowId,
-              timestamp
-            ),
-            // JEF-46: a removed Set Row changes what the saved Post-Exercise
-            // Biofeedback described, so Today prompts for it again.
-            biofeedback: null,
-            updatedAt: timestamp,
-          };
+          return applySetRowMutation(
+            slot,
+            softDeleteSetRowAndRenumber(slot.setRows, setRowId, timestamp),
+            timestamp
+          );
         });
 
         return workoutChanged
