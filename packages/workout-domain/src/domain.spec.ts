@@ -4477,4 +4477,42 @@ describe('Seam 1: Slice JEF-46 — Re-prompt Biofeedback on edit & gated finish'
     // Day 2 was never rated: its Week 2 prescription is left alone.
     expect(activeSetCount(meso, 2, 2)).toBe(3);
   });
+
+  it('never rewrites a Week N+1 Workout that is already Completed when Post-Exercise Biofeedback is re-submitted', () => {
+    const saved: ExerciseBiofeedback = { jointPain: 0, pump: 2, workload: 2 };
+    let meso = logDay1AndSaveBiofeedback(buildBlock());
+    const workoutId = day1Workout(meso).id;
+    const deloadSetCountBefore = activeSetCount(meso, 4);
+
+    // Week 2 Day 1 has already been trained and finished.
+    meso = finishWorkout(
+      meso,
+      meso.microcycles[1].workouts[0].id,
+      '2026-12-17T09:00:00.000Z'
+    );
+    const completedWeek2Day1 = meso.microcycles[1].workouts[0];
+    expect(completedWeek2Day1.status).toBe('Completed');
+    expect(activeSetCount(meso, 2)).toBe(3);
+
+    // The lifter then cuts Week 1 Day 1 down to two sets and rates it again.
+    let slot = day1Slot(meso);
+    meso = updateSetRow(meso, slot.setRows[2].id, { completed: false });
+    slot = day1Slot(meso);
+    meso = removeSetRowFromSlot(meso, slot.id, slot.setRows[2].id);
+    slot = day1Slot(meso);
+    expect(needsPostExerciseBiofeedbackPrompt(slot)).toBe(true);
+
+    meso = submitPostExerciseBiofeedback(meso, {
+      workoutId,
+      exerciseSlotId: slot.id,
+      biofeedback: saved,
+    });
+
+    // Two logged sets would prescribe two sets, but the trained Week 2 Day 1
+    // keeps the three sets it was finished with, untouched.
+    expect(day1Slot(meso).biofeedback).toEqual(saved);
+    expect(meso.microcycles[1].workouts[0]).toEqual(completedWeek2Day1);
+    // The re-submit still ran: the untrained Deload week follows down.
+    expect(activeSetCount(meso, 4)).toBe(deloadSetCountBefore - 1);
+  });
 });
