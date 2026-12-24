@@ -47,39 +47,40 @@ describe('isBuildLabelApplied', () => {
 });
 
 describe('evaluateGate', () => {
-  it('passes immediately when no native-reachable files changed', () => {
+  it('passes immediately when no native-layer files changed', () => {
     const result = evaluateGate({
       kind: 'not-native-reachable',
       changedFileCount: 2,
-      excludedFiles: ['.github/workflows/ci.yml'],
     });
     expect(result).toMatchObject({
       name: CHECK_RUN_NAME,
       status: 'completed',
       conclusion: 'success',
     });
-    expect(result.summary).toContain('.github/workflows/ci.yml');
+    expect(result.summary).toContain('2 files');
+    expect(result.summary).toContain('eas update');
   });
 
-  it('fails closed when affected projects cannot be determined', () => {
+  it('fails closed when native changes cannot be determined', () => {
     const result = evaluateGate({
       kind: 'undetermined',
-      reason: 'nx crashed',
+      reason: 'git diff failed',
     });
     expect(result).toMatchObject({
       name: CHECK_RUN_NAME,
       status: 'completed',
       conclusion: 'failure',
     });
-    expect(result.summary).toContain('nx crashed');
+    expect(result.summary).toContain('git diff failed');
   });
 
-  it('stays pending with label instructions when native change lacks label and build', () => {
+  it('stays pending with label instructions and matched native files', () => {
     const result = evaluateGate({
       kind: 'native-reachable',
       headSha: HEAD_SHA,
       hasLabel: false,
       build: null,
+      nativeFiles: ['apps/workout-native/app.json'],
     });
     expect(result).toMatchObject({
       name: CHECK_RUN_NAME,
@@ -87,6 +88,7 @@ describe('evaluateGate', () => {
     });
     expect(result.conclusion).toBeUndefined();
     expect(result.summary).toContain(BUILD_LABEL);
+    expect(result.summary).toContain('apps/workout-native/app.json');
     expect(result.summary).toContain('15 Android builds/month');
   });
 

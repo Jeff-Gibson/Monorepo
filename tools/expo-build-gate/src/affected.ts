@@ -1,100 +1,64 @@
-export type AffectedDecision =
-  | { kind: 'affected'; projects: string[] }
-  | { kind: 'not-affected'; projects: string[] }
+export type NativeReachabilityDecision =
+  | { kind: 'native-change'; files: string[] }
+  | { kind: 'js-or-non-native-only'; changedFileCount: number }
   | { kind: 'undetermined'; reason: string };
 
-/** The project whose Android APK the Expo preview build produces. */
-export const NATIVE_APP_PROJECT = 'workout-native';
+/**
+ * Exact workspace-relative paths under `apps/workout-native/` whose changes
+ * modify the native APK layer rather than the JS/TS bundle.
+ */
+const NATIVE_EXACT_FILES = new Set([
+  'apps/workout-native/app.json',
+  'apps/workout-native/eas.json',
+  'apps/workout-native/package.json',
+  'apps/workout-native/google-services.json',
+  'apps/workout-native/GoogleService-Info.plist',
+]);
 
 /**
- * Turns the stdout of `nx show projects --affected --json` into a decision.
+ * Path patterns for native config, generated/committed native projects,
+ * bundled native assets, and custom Expo config plugins.
  *
- * Only a JSON array of project names counts as an answer. Anything else — an
- * error message, an empty string, some other JSON shape — is "undetermined",
- * because treating a failed Nx run as "not affected" would wave a native
- * change through without a build.
+ * Intentionally excludes JS/TS source, tests, docs, `packages/*`, and root
+ * dev-dependency lockfile churn: JS-only changes ship via `eas update` (JEF-29)
+ * without spending one of the 15/month free-tier Android APK builds.
  */
-export function classifyAffectedProjects(nxStdout: string): AffectedDecision {
-  const parsed = parseJson(nxStdout);
-  if (!isProjectList(parsed)) {
-    return {
-      kind: 'undetermined',
-      reason: `Nx did not print a JSON array of project names. Its output was:\n${nxStdout.trim()}`,
-    };
+const NATIVE_PATTERNS: readonly RegExp[] = [
+  /^apps\/workout-native\/app\.config\.[^/]+$/,
+  /^apps\/workout-native\/babel\.config\.[^/]+$/,
+  /^apps\/workout-native\/metro\.config\.[^/]+$/,
+  /^apps\/workout-native\/assets\//,
+  /^apps\/workout-native\/android\//,
+  /^apps\/workout-native\/ios\//,
+  /^apps\/workout-native\/plugins\//,
+];
+
+/**
+ * Classifies changed files (from `git diff --name-only --no-renames`) into
+ * whether they touch the native Android APK layer of `workout-native`.
+ */
+export function classifyNativeChanges(
+  changedFiles: readonly string[]
+): NativeReachabilityDecision {
+  const nativeFiles = changedFiles.filter((file) =>
+    isNativeLayerFile(normalizePath(file))
+  );
+  if (nativeFiles.length > 0) {
+    return { kind: 'native-change', files: nativeFiles };
   }
   return {
-    kind: parsed.includes(NATIVE_APP_PROJECT) ? 'affected' : 'not-affected',
-    projects: parsed,
+    kind: 'js-or-non-native-only',
+    changedFileCount: changedFiles.length,
   };
 }
 
-const WORKSPACE_ROOT_PREFIX = '{workspaceRoot}/';
-
-/**
- * The files listed under `namedInputs.sharedGlobals` in `nx.json`, as
- * workspace-relative paths.
- *
- * Those files invalidate every cached task in the workspace, which is why Nx
- * marks every project affected when one of them changes. They are not inputs
- * to the APK, so the gate leaves them out when deciding whether a change
- * reaches the native app.
- *
- * An unreadable `nx.json` yields no files, so nothing is excluded. Glob
- * patterns are skipped for the same reason: the gate only excludes exact paths.
- */
-export function readSharedGlobalFiles(nxJsonText: string): string[] {
-  const nxJson = parseJson(nxJsonText);
-  const entries =
-    isRecord(nxJson) && isRecord(nxJson.namedInputs)
-      ? nxJson.namedInputs.sharedGlobals
-      : undefined;
-  if (!Array.isArray(entries)) {
-    return [];
-  }
-  return entries.flatMap((entry) => {
-    if (typeof entry !== 'string') {
-      return [];
-    }
-    const normalized = entry.replace(WORKSPACE_ROOT_PREFIX, '');
-    return /[*?[{]/.test(normalized) ? [] : [normalized];
-  });
-}
-
-/**
- * Separates changed files into those that may reach the native app and those
- * excluded as workspace-wide shared globals.
- */
-export function partitionSharedGlobals(
-  changedFiles: string[],
-  sharedGlobalFiles: string[]
-): { relevantFiles: string[]; excludedFiles: string[] } {
-  const excludedSet = new Set(sharedGlobalFiles);
-  const relevantFiles: string[] = [];
-  const excludedFiles: string[] = [];
-  for (const file of changedFiles) {
-    if (excludedSet.has(file)) {
-      excludedFiles.push(file);
-    } else {
-      relevantFiles.push(file);
-    }
-  }
-  return { relevantFiles, excludedFiles };
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isProjectList(value: unknown): value is string[] {
+function isNativeLayerFile(file: string): boolean {
   return (
-    Array.isArray(value) && value.every((item) => typeof item === 'string')
+    NATIVE_EXACT_FILES.has(file) ||
+    NATIVE_PATTERNS.some((pattern) => pattern.test(file))
   );
+}
+
+function normalizePath(file: string): string {
+  return file.replace(/\\/g, '/').replace(/^\.\//, '');
 }

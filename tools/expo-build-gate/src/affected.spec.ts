@@ -1,89 +1,79 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifyAffectedProjects,
-  NATIVE_APP_PROJECT,
-  partitionSharedGlobals,
-  readSharedGlobalFiles,
-} from './affected.ts';
+import { classifyNativeChanges } from './affected.ts';
 
-describe('classifyAffectedProjects', () => {
-  it('returns affected when workout-native is in the JSON array', () => {
+describe('classifyNativeChanges', () => {
+  it('flags native config, dependency, and asset files under apps/workout-native', () => {
+    const cases = [
+      'apps/workout-native/app.json',
+      'apps/workout-native/eas.json',
+      'apps/workout-native/package.json',
+      'apps/workout-native/app.config.ts',
+      'apps/workout-native/babel.config.js',
+      'apps/workout-native/metro.config.js',
+      'apps/workout-native/google-services.json',
+      'apps/workout-native/GoogleService-Info.plist',
+      'apps/workout-native/assets/icon.png',
+      'apps/workout-native/android/app/build.gradle',
+      'apps/workout-native/ios/Podfile',
+      'apps/workout-native/plugins/withCustom.js',
+    ];
+
+    for (const file of cases) {
+      expect(classifyNativeChanges([file])).toEqual({
+        kind: 'native-change',
+        files: [file],
+      });
+    }
+  });
+
+  it('normalizes Windows path separators and leading ./', () => {
     expect(
-      classifyAffectedProjects(
-        JSON.stringify(['workout-domain', NATIVE_APP_PROJECT])
-      )
+      classifyNativeChanges(['.\\apps\\workout-native\\app.json'])
     ).toEqual({
-      kind: 'affected',
-      projects: ['workout-domain', NATIVE_APP_PROJECT],
+      kind: 'native-change',
+      files: ['.\\apps\\workout-native\\app.json'],
     });
   });
 
-  it('returns not-affected when workout-native is absent', () => {
+  it('returns only the matched native files from a mixed diff', () => {
     expect(
-      classifyAffectedProjects(JSON.stringify(['workout-mobile']))
+      classifyNativeChanges([
+        'apps/workout-native/TodayScreen.tsx',
+        'packages/workout-domain/src/mesocycle.ts',
+        'apps/workout-native/eas.json',
+        'README.md',
+      ])
     ).toEqual({
-      kind: 'not-affected',
-      projects: ['workout-mobile'],
+      kind: 'native-change',
+      files: ['apps/workout-native/eas.json'],
     });
   });
 
-  it('returns not-affected for an empty JSON array', () => {
-    expect(classifyAffectedProjects('[]')).toEqual({
-      kind: 'not-affected',
-      projects: [],
-    });
-  });
-
-  it('fails closed as undetermined for non-JSON or unexpected shapes', () => {
-    expect(classifyAffectedProjects('').kind).toBe('undetermined');
-    expect(classifyAffectedProjects('error: nx failed').kind).toBe(
-      'undetermined'
-    );
+  it('treats JS/TS app code, domain packages, tests, docs, CI, and root config as non-native', () => {
     expect(
-      classifyAffectedProjects('{"projects":["workout-native"]}').kind
-    ).toBe('undetermined');
-    expect(classifyAffectedProjects('[123]').kind).toBe('undetermined');
-  });
-});
-
-describe('readSharedGlobalFiles', () => {
-  it('extracts exact workspace-relative paths and skips globs', () => {
-    const nxJson = JSON.stringify({
-      namedInputs: {
-        sharedGlobals: [
-          '{workspaceRoot}/.github/workflows/ci.yml',
-          '{workspaceRoot}/.nx/pipelines/ci.yaml',
-          '{workspaceRoot}/configs/*.json',
-          123,
-        ],
-      },
-    });
-    expect(readSharedGlobalFiles(nxJson)).toEqual([
-      '.github/workflows/ci.yml',
-      '.nx/pipelines/ci.yaml',
-    ]);
-  });
-
-  it('returns empty list for unreadable or incomplete nx.json', () => {
-    expect(readSharedGlobalFiles('not json')).toEqual([]);
-    expect(readSharedGlobalFiles('{}')).toEqual([]);
-  });
-});
-
-describe('partitionSharedGlobals', () => {
-  it('separates shared-global workflow files from potentially native files', () => {
-    expect(
-      partitionSharedGlobals(
-        [
-          '.github/workflows/ci.yml',
-          'apps/workout-native/App.tsx',
-          'pnpm-lock.yaml',
-        ],
-        ['.github/workflows/ci.yml', '.nx/pipelines/ci.yaml']
-      )
+      classifyNativeChanges([
+        'apps/workout-native/App.tsx',
+        'apps/workout-native/TodayScreen.tsx',
+        'apps/workout-native/mesocycle-wizard/SlotsStep.tsx',
+        'apps/workout-native/app-version.spec.ts',
+        'packages/workout-domain/src/mesocycle.ts',
+        'packages/workout-data-access/src/repositories.ts',
+        '.github/workflows/ci.yml',
+        'package.json',
+        'pnpm-lock.yaml',
+        'vitest.config.ts',
+        'docs/adr/0001.md',
+      ])
     ).toEqual({
-      relevantFiles: ['apps/workout-native/App.tsx', 'pnpm-lock.yaml'],
-      excludedFiles: ['.github/workflows/ci.yml'],
+      kind: 'js-or-non-native-only',
+      changedFileCount: 11,
+    });
+  });
+
+  it('treats an empty diff as non-native', () => {
+    expect(classifyNativeChanges([])).toEqual({
+      kind: 'js-or-non-native-only',
+      changedFileCount: 0,
     });
   });
 });

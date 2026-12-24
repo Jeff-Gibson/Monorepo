@@ -41,13 +41,13 @@ export type GateEvaluationInput =
   | {
       kind: 'not-native-reachable';
       changedFileCount: number;
-      excludedFiles: string[];
     }
   | {
       kind: 'native-reachable';
       headSha: string;
       hasLabel: boolean;
       build: ExpoBuild | null;
+      nativeFiles?: readonly string[];
     }
   | {
       kind: 'undetermined';
@@ -62,24 +62,19 @@ export type GateEvaluationInput =
  */
 export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
   if (input.kind === 'not-native-reachable') {
-    const fileLabel = (count: number) =>
-      `${count} ${count === 1 ? 'file' : 'files'}`;
-    const excludedNote =
-      input.excludedFiles.length > 0
-        ? `It changes ${fileLabel(input.changedFileCount)}; ${input.excludedFiles.map((file) => `\`${file}\``).join(', ')} ${input.excludedFiles.length === 1 ? 'is' : 'are'} workspace workflow configuration that no build reads.`
-        : `It changes ${fileLabel(input.changedFileCount)}.`;
+    const fileLabel = `${input.changedFileCount} ${input.changedFileCount === 1 ? 'file' : 'files'}`;
 
     return {
       name: CHECK_RUN_NAME,
       status: 'completed',
       conclusion: 'success',
-      title: 'No native-reachable change',
+      title: 'No native-layer change',
       summary: [
-        '## Expo build gate: no build needed',
+        '## Expo build gate: no native build needed',
         '',
-        'This pull request does not affect `workout-native` or its dependencies, so no Expo preview build is required.',
+        `This pull request changes ${fileLabel} with no changes to the native layer of \`workout-native\`, so no full Expo Android preview build is required.`,
         '',
-        excludedNote,
+        'JS-only changes ship via `eas update` (OTA) rather than spending a free-tier APK build. To force a full APK build anyway, apply the `eas-build-android:preview` label.',
         '',
       ].join('\n'),
     };
@@ -90,11 +85,11 @@ export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
       name: CHECK_RUN_NAME,
       status: 'completed',
       conclusion: 'failure',
-      title: 'Could not determine affected projects',
+      title: 'Could not determine native changes',
       summary: [
         '## Expo build gate: failed',
         '',
-        'The gate could not determine whether this pull request affects `workout-native`. Failing closed so a native change cannot bypass the build requirement.',
+        'The gate could not determine whether this pull request modifies the native layer of `workout-native`. Failing closed so a native change cannot bypass the build requirement.',
         '',
         '```text',
         input.reason,
@@ -105,7 +100,16 @@ export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
   }
 
   const commit = `\`${input.headSha.slice(0, 12)}\``;
-  const { build, hasLabel } = input;
+  const { build, hasLabel, nativeFiles } = input;
+  const nativeFileSection =
+    nativeFiles && nativeFiles.length > 0
+      ? [
+          'Native-layer files changed:',
+          '',
+          ...nativeFiles.map((file) => `- \`${file}\``),
+          '',
+        ]
+      : [];
 
   if (build?.state.kind === 'success') {
     return {
@@ -162,6 +166,7 @@ export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
         '',
         `An Expo Android preview build for commit ${commit} is currently running or queued.`,
         '',
+        ...nativeFileSection,
         ...(build.url ? [`Build page: ${build.url}`, ''] : []),
         'Builds queue at low priority on the Expo free plan, so waits of 90+ minutes are possible at peak times. This check will update automatically when Expo completes.',
         '',
@@ -179,6 +184,7 @@ export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
         '',
         `The \`${BUILD_LABEL}\` label is applied, and the gate is waiting for the Expo GitHub App to start a build for commit ${commit}.`,
         '',
+        ...nativeFileSection,
         'If no build starts within a few minutes, check:',
         '',
         `- The Expo GitHub App is installed and linked to \`apps/workout-native\`: ${EXPO_GITHUB_SETTINGS_URL}`,
@@ -194,10 +200,11 @@ export function evaluateGate(input: GateEvaluationInput): CheckRunPayload {
     status: 'in_progress',
     title: `Apply ${BUILD_LABEL} label to build`,
     summary: [
-      '## Expo build gate: build required',
+      '## Expo build gate: native build required',
       '',
-      `This pull request changes files that reach \`workout-native\`, so commit ${commit} needs a finished Expo Android preview build before merging.`,
+      `This pull request changes native-layer files in \`workout-native\`, so commit ${commit} needs a finished Expo Android preview build before merging.`,
       '',
+      ...nativeFileSection,
       `**Apply the \`${BUILD_LABEL}\` label to this pull request when it is merge-ready.**`,
       '',
       '- Free tier: 15 Android builds/month, low-priority queue (90+ minute waits at peak times).',

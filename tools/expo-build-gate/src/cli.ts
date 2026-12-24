@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import {
-  classifyAffectedProjects,
-  partitionSharedGlobals,
-  readSharedGlobalFiles,
+  classifyNativeChanges,
+  type NativeReachabilityDecision,
 } from './affected.ts';
 import { readExpoPreviewBuild } from './expo-check-run.ts';
 import {
@@ -77,17 +76,16 @@ async function handlePullRequestEvent(
       reason: 'Missing pull request base SHA.',
     });
   } else {
-    const affected = evaluateNativeReachability(baseSha, headSha);
-    if (affected.kind === 'undetermined') {
+    const decision = evaluateNativeLayerChanges(baseSha, headSha);
+    if (decision.kind === 'undetermined') {
       evaluation = evaluateGate({
         kind: 'undetermined',
-        reason: affected.reason,
+        reason: decision.reason,
       });
-    } else if (affected.kind === 'not-affected') {
+    } else if (decision.kind === 'js-or-non-native-only') {
       evaluation = evaluateGate({
         kind: 'not-native-reachable',
-        changedFileCount: affected.changedFileCount,
-        excludedFiles: affected.excludedFiles,
+        changedFileCount: decision.changedFileCount,
       });
     } else {
       const hasLabel = isBuildLabelApplied({
@@ -101,6 +99,7 @@ async function handlePullRequestEvent(
         kind: 'native-reachable',
         headSha,
         hasLabel,
+        nativeFiles: decision.files,
         build: readExpoPreviewBuild(checkRuns),
       });
     }
@@ -137,8 +136,6 @@ async function handleCheckRunEvent(
     return;
   }
 
-  // Only an existing pending or previously evaluated build check gets updated
-  // here; label presence is re-evaluated on pull_request events.
   const evaluation = evaluateGate({
     kind: 'native-reachable',
     headSha,
@@ -150,30 +147,15 @@ async function handleCheckRunEvent(
   writeStepSummary(evaluation.summary);
 }
 
-function loadSharedGlobalFiles(): string[] {
-  try {
-    return readSharedGlobalFiles(readFileSync('nx.json', 'utf8'));
-  } catch {
-    return [];
-  }
-}
-
-function evaluateNativeReachability(
+function evaluateNativeLayerChanges(
   baseSha: string,
   headSha: string
-):
-  | { kind: 'affected' }
-  | {
-      kind: 'not-affected';
-      changedFileCount: number;
-      excludedFiles: string[];
-    }
-  | { kind: 'undetermined'; reason: string } {
+): NativeReachabilityDecision {
   let diffStdout: string;
   try {
     diffStdout = execFileSync(
       'git',
-      ['diff', '--name-only', `${baseSha}...${headSha}`],
+      ['diff', '--name-only', '--no-renames', `${baseSha}...${headSha}`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
     );
   } catch (err) {
@@ -188,55 +170,7 @@ function evaluateNativeReachability(
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 
-  const sharedGlobalFiles = loadSharedGlobalFiles();
-
-  const { relevantFiles, excludedFiles } = partitionSharedGlobals(
-    changedFiles,
-    sharedGlobalFiles
-  );
-
-  if (relevantFiles.length === 0) {
-    return {
-      kind: 'not-affected',
-      changedFileCount: changedFiles.length,
-      excludedFiles,
-    };
-  }
-
-  let nxStdout: string;
-  try {
-    nxStdout = execFileSync(
-      'pnpm',
-      [
-        'exec',
-        'nx',
-        'show',
-        'projects',
-        '--affected',
-        `--files=${relevantFiles.join(',')}`,
-        '--json',
-      ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-    );
-  } catch (err) {
-    return {
-      kind: 'undetermined',
-      reason: `nx show projects --affected failed: ${(err as Error).message}`,
-    };
-  }
-
-  const decision = classifyAffectedProjects(nxStdout);
-  if (decision.kind === 'undetermined') {
-    return decision;
-  }
-  if (decision.kind === 'not-affected') {
-    return {
-      kind: 'not-affected',
-      changedFileCount: changedFiles.length,
-      excludedFiles,
-    };
-  }
-  return { kind: 'affected' };
+  return classifyNativeChanges(changedFiles);
 }
 
 async function listCheckRuns(

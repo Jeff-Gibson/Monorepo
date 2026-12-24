@@ -42,19 +42,9 @@ jobs:
           filter: tree:0
           fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
-      - uses: pnpm/action-setup@v6
-        if: github.event_name == 'pull_request'
-        name: Install pnpm
-        with:
-          run_install: false
-
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          cache: ${{ github.event_name == 'pull_request' && 'pnpm' || '' }}
-
-      - run: pnpm install --frozen-lockfile
-        if: github.event_name == 'pull_request'
 
       - name: Evaluate expo-build-gate
         env:
