@@ -1,0 +1,21 @@
+{
+  "name": "expo-build-gate",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "tools/expo-build-gate/src",
+  "projectType": "library",
+  "tags": ["scope:repo", "type:tool"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run tools/expo-build-gate"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc --noEmit -p tools/expo-build-gate/tsconfig.json"
+      }
+    }
+  }
+}
