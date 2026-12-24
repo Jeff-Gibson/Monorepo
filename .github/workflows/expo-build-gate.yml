@@ -1,0 +1,54 @@
+name: Expo Build Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+      - unlabeled
+  check_run:
+    types:
+      - created
+      - completed
+
+permissions:
+  checks: write
+  contents: read
+
+concurrency:
+  group: expo-build-gate-${{ github.event.pull_request.head.sha || github.event.check_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  # Job name intentionally differs from `expo-build-gate`: the script publishes
+  # and maintains the single always-reporting `expo-build-gate` check run via
+  # the Checks API so it can stay genuinely pending while waiting for the label
+  # or EAS build without burning runner time or timing out prematurely.
+  expo-build-gate-eval:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (
+        github.event.check_run.name != 'expo-build-gate' &&
+        github.event.check_run.app.slug == 'expo'
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          filter: tree:0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Evaluate expo-build-gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NX_BASE: ${{ github.event.pull_request.base.sha }}
+          NX_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node tools/expo-build-gate/src/cli.ts

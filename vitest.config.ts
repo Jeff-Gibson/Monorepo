@@ -28,6 +28,7 @@ export default defineConfig({
       'packages/**/*.spec.ts',
       'apps/**/*.spec.ts',
       'apps/**/*.spec.tsx',
+      'tools/**/*.spec.ts',
     ],
   },
 });

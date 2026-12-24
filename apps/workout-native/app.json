@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.gibby9720.workoutnative",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#0B0D10",
         "foregroundImage": "./assets/android-icon-foreground.png",
